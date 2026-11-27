@@ -174,17 +174,17 @@ export class HostMonitoringConnectionPlugin extends AbstractConnectionPlugin imp
     try {
       if (rdsUrlType !== RdsUrlType.RDS_INSTANCE) {
         logger.debug(Messages.get("HostMonitoringConnectionPlugin.identifyClusterConnection"));
-        this.monitoringHostInfo = await this.pluginService.identifyConnection(
+        const identifiedHostInfo: HostInfo | null = await this.pluginService.identifyConnection(
           this.pluginService.getCurrentClient().targetClient!,
           this.pluginService.getCurrentHostInfo()
         );
-        if (this.monitoringHostInfo == null) {
-          const host: HostInfo | null = this.pluginService.getCurrentHostInfo();
-          this.throwUnableToIdentifyConnection(host);
+        // An endpoint that cannot be resolved to one instance, such as a cluster group or data group
+        // endpoint that routes each query to a member cluster, is monitored as it is.
+        if (identifiedHostInfo != null) {
+          this.monitoringHostInfo = identifiedHostInfo;
+          // Update identified HostInfo for the current connection
+          await this.pluginService.setCurrentClient(this.pluginService.getCurrentClient().targetClient!, this.monitoringHostInfo);
         }
-
-        // Update identified HostInfo for the current connection
-        await this.pluginService.setCurrentClient(this.pluginService.getCurrentClient().targetClient!, this.monitoringHostInfo);
       }
     } catch (error: any) {
       if (!(error instanceof AwsWrapperError)) {
