@@ -131,6 +131,106 @@ describe("Aurora initial connection strategy plugin", () => {
     verify(mockPluginService.forceRefreshHostList()).never();
   });
 
+  it.each(["writer", "reader"])("skips %s role verification when verifyOpenedConnectionType is none", async (role) => {
+    WrapperProperties.VERIFY_OPENED_CONNECTION_ROLE.set(props, "none");
+    const isReader = role === "reader";
+    const candidate = hostInfoBuilder
+      .withHost("instance")
+      .withRole(isReader ? HostRole.READER : HostRole.WRITER)
+      .build();
+    const client = isReader ? readerClient : writerClient;
+    when(mockRdsUtils.identifyRdsType(anything())).thenReturn(isReader ? RdsUrlType.RDS_READER_CLUSTER : RdsUrlType.RDS_WRITER_CLUSTER);
+    when(mockPluginService.getAllHosts()).thenReturn([candidate]);
+    when(mockPluginService.getHosts()).thenReturn([candidate]);
+    when(mockPluginService.acceptsStrategy(anything(), anything())).thenReturn(true);
+    when(mockPluginService.getHostInfoByStrategy(anything(), anything(), anything())).thenReturn(candidate);
+    when(mockPluginService.connect(anything(), anything(), anything())).thenResolve(client);
+    // A contradictory role must be ignored when verification is disabled.
+    when(mockPluginService.getHostRole(client)).thenResolve(isReader ? HostRole.WRITER : HostRole.READER);
+
+    expect(await plugin.connect(hostInfo, props, true, mockFunc)).toBe(client);
+    verify(mockPluginService.getHostRole(anything())).never();
+    verify(mockPluginService.forceRefreshHostList()).never();
+    verify(mockPluginService.setRoutedHostInfo(candidate)).once();
+  });
+
+  it.each(["writer", "reader"])("does not retry on a topology role mismatch for %s when verifyOpenedConnectionType is none", async (role) => {
+    WrapperProperties.VERIFY_OPENED_CONNECTION_ROLE.set(props, "none");
+    const isReader = role === "reader";
+    // No candidate is found up front, and the identified host reports the opposite role.
+    const identified = hostInfoBuilder
+      .withHost("instance")
+      .withRole(isReader ? HostRole.WRITER : HostRole.READER)
+      .build();
+    const client = isReader ? writerClient : readerClient;
+    const connectFunc = jest.fn(() => Promise.resolve(client));
+    when(mockRdsUtils.identifyRdsType(anything())).thenReturn(isReader ? RdsUrlType.RDS_READER_CLUSTER : RdsUrlType.RDS_WRITER_CLUSTER);
+    // For the reader case the cluster has a reader, so the "no readers" fallback does not apply.
+    when(mockPluginService.getAllHosts()).thenReturn(isReader ? [hostInfoBuilder.withHost("reader").withRole(HostRole.READER).build()] : []);
+    when(mockPluginService.getHosts()).thenReturn([]);
+    when(mockPluginService.acceptsStrategy(anything(), anything())).thenReturn(true);
+    when(mockPluginService.getHostInfoByStrategy(anything(), anything(), anything())).thenReturn(undefined);
+    when(mockPluginService.identifyConnection(anything())).thenResolve(identified);
+
+    expect(await plugin.connect(hostInfo, props, true, connectFunc)).toBe(client);
+    expect(connectFunc).toHaveBeenCalledTimes(1);
+    verify(mockPluginService.abortTargetClient(anything())).never();
+    verify(mockPluginService.setRoutedHostInfo(identified)).once();
+  });
+
+  describe("writer cluster endpoint role verification", () => {
+    const writerInstance = hostInfoBuilder.withHost("writer-instance").withRole(HostRole.WRITER).build();
+
+    function setup(sameRegion: boolean) {
+      const client = instance(mock(PgClientWrapper));
+      when(mockRdsUtils.identifyRdsType(anything())).thenReturn(RdsUrlType.RDS_WRITER_CLUSTER);
+      when(mockRdsUtils.isRdsClusterDns(anything())).thenReturn(false);
+      when(mockRdsUtils.isRdsInstance(anything())).thenReturn(true);
+      when(mockRdsUtils.isSameRegion(anything(), anything())).thenReturn(sameRegion);
+      when(mockPluginService.getAllHosts()).thenReturn([writerInstance]);
+      when(mockPluginService.connect(anything(), anything(), anything())).thenResolve(client);
+      // The connection reports a reader, which would normally trigger a retry.
+      when(mockPluginService.getHostRole(client)).thenResolve(HostRole.READER);
+      return client;
+    }
+
+    it("skips verification for an inactive writer endpoint when verifyInactiveClusterWriterEndpointConnectionType is none", async () => {
+      WrapperProperties.VERIFY_INACTIVE_CLUSTER_WRITER_CONNECTION_ROLE.set(props, "none");
+      const client = setup(false);
+
+      expect(await plugin.connect(hostInfo, props, true, mockFunc)).toBe(client);
+      verify(mockPluginService.getHostRole(anything())).never();
+      verify(mockPluginService.setRoutedHostInfo(writerInstance)).once();
+    });
+
+    it("still verifies an active writer endpoint when verifyInactiveClusterWriterEndpointConnectionType is none", async () => {
+      WrapperProperties.VERIFY_INACTIVE_CLUSTER_WRITER_CONNECTION_ROLE.set(props, "none");
+      WrapperProperties.OPEN_CONNECTION_RETRY_TIMEOUT_MS.set(props, 1);
+      setup(true);
+
+      await plugin.connect(hostInfo, props, true, mockFunc);
+      verify(mockPluginService.getHostRole(anything())).atLeast(1);
+    });
+
+    it("verifies an inactive writer endpoint by default", async () => {
+      WrapperProperties.OPEN_CONNECTION_RETRY_TIMEOUT_MS.set(props, 1);
+      setup(false);
+
+      await plugin.connect(hostInfo, props, true, mockFunc);
+      verify(mockPluginService.getHostRole(anything())).atLeast(1);
+    });
+
+    it("lets an explicit verifyOpenedConnectionType override verifyInactiveClusterWriterEndpointConnectionType", async () => {
+      WrapperProperties.VERIFY_OPENED_CONNECTION_ROLE.set(props, "writer");
+      WrapperProperties.VERIFY_INACTIVE_CLUSTER_WRITER_CONNECTION_ROLE.set(props, "none");
+      WrapperProperties.OPEN_CONNECTION_RETRY_TIMEOUT_MS.set(props, 1);
+      setup(false);
+
+      await plugin.connect(hostInfo, props, true, mockFunc);
+      verify(mockPluginService.getHostRole(anything())).atLeast(1);
+    });
+  });
+
   it("test reader - resolves to writer", async () => {
     when(mockRdsUtils.identifyRdsType(anything())).thenReturn(RdsUrlType.RDS_READER_CLUSTER);
     when(mockPluginService.getHosts()).thenReturn([hostInfoBuilder.withRole(HostRole.READER).build()]);
