@@ -22,7 +22,7 @@ const client = new AwsPgClient({
 });
 ```
 
-When `autoSortWrapperPluginOrder` is enabled, which is the default, the plugin is placed before every other plugin in the chain.
+Unless `autoSortWrapperPluginOrder` is set to `false`, the Connection Lifetime Plugin automatically runs before every other plugin.
 
 ## Configuration Parameters
 
@@ -39,13 +39,24 @@ An unsupported `connectionLifetimeAction` value raises an `AwsWrapperError` when
 The lifetime starts when a physical connection is created.
 A connection the plugin did not see being created, for example one opened while the plugin was skipped, is timestamped when the plugin first notices it.
 A connection is expired when its elapsed lifetime is greater than or equal to `connectionLifetimeMs`.
-The boundary is inclusive, so a connection with a configured lifetime of 1000 ms is expired at exactly 1000 ms.
+The boundary is inclusive, so a connection with a configured lifetime of 1000 ms is considered expired at exactly 1000 ms.
 
-The plugin checks the lifetime immediately before network-bound calls such as `query`, `execute`, `beginTransaction`, `commit` and `rollback`.
+The plugin checks the lifetime immediately before network-bound calls, such as:
+
+- `query`
+- `execute`
+- `beginTransaction`
+- `commit`
+- `rollback`
+
 It does not run a background timer.
 An expired connection therefore stays open until the next network-bound call triggers the configured action.
 
-Lifecycle and local calls, such as `end`, `release` and the `escape` helpers, never trigger the action.
+Lifecycle and local calls never trigger the action, such as:
+
+- `end`
+- `release`
+- the `escape` helpers
 
 The plugin applies only to the connection used by the application.
 Internal connections opened by other plugins, such as monitoring or topology connections, have their own lifecycle and are not tracked.
@@ -127,4 +138,6 @@ With [internal connection pooling](./UsingTheReadWriteSplittingPlugin.md#interna
 In both cases the lifetime is measured from the time the connection was taken from the pool rather than from the time the physical connection was opened.
 When the plugin ends an expired connection taken from either pool, it closes the physical connection and removes it from the pool, so the pool does not hand it out again.
 A connection taken from the pool may already be older than `connectionLifetimeMs`.
+A connection that the read/write splitting plugin keeps cached is not evicted while it is cached.
+It keeps its creation time, so if the application switches back to it after it has expired, the configured action runs on it, and a reconnect goes to the host the application originally supplied rather than to the reader.
 To bound the age of pooled physical connections, use the pool's own settings, such as `maxLifetimeSeconds` for PostgreSQL.

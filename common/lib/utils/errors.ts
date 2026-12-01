@@ -69,7 +69,7 @@ export class ConnectionLifetimeError extends AwsWrapperError {}
  */
 export class ConnectionLifetimeExpiredError extends ConnectionLifetimeError {
   constructor(cause?: any) {
-    super(Messages.get("ConnectionLifetimeExpiredError.connectionClosed"), cause);
+    super(Messages.get("ConnectionLifetimePlugin.connectionClosed"), cause);
   }
 }
 
@@ -79,7 +79,7 @@ export class ConnectionLifetimeExpiredError extends ConnectionLifetimeError {
  */
 export class ConnectionLifetimeFailedError extends ConnectionLifetimeError {
   constructor(cause?: any) {
-    super(Messages.get("ConnectionLifetimeFailedError.unableToReconnect"), cause);
+    super(Messages.get("ConnectionLifetimePlugin.unableToReconnect"), cause);
   }
 }
 
@@ -89,6 +89,6 @@ export class ConnectionLifetimeFailedError extends ConnectionLifetimeError {
  */
 export class ConnectionLifetimeSuccessError extends ConnectionLifetimeError {
   constructor(cause?: any) {
-    super(Messages.get("ConnectionLifetimeSuccessError.connectionChanged"), cause);
+    super(Messages.get("ConnectionLifetimePlugin.connectionChanged"), cause);
   }
 }

@@ -144,6 +144,24 @@ describe("testConnectionPluginChainBuilder", () => {
     expect(result[4]).toBeInstanceOf(DefaultPlugin);
   });
 
+  it("connection lifetime plugin has the lowest fixed weight of every plugin", () => {
+    const lifetimeWeight = ConnectionPluginChainBuilder.PLUGIN_FACTORIES.get("connectionLifetime")!.weight;
+    for (const [code, info] of ConnectionPluginChainBuilder.PLUGIN_FACTORIES) {
+      // Plugins weighted relative to the prior plugin take their position from the plugins list instead.
+      if (code !== "connectionLifetime" && info.weight !== ConnectionPluginChainBuilder.WEIGHT_RELATIVE_TO_PRIOR_PLUGIN) {
+        expect(info.weight).toBeGreaterThan(lifetimeWeight);
+      }
+    }
+    for (const [factory, weight] of ConnectionPluginChainBuilder.PLUGIN_WEIGHTS) {
+      if (
+        factory !== ConnectionPluginChainBuilder.PLUGIN_FACTORIES.get("connectionLifetime")!.factory &&
+        weight !== ConnectionPluginChainBuilder.WEIGHT_RELATIVE_TO_PRIOR_PLUGIN
+      ) {
+        expect(weight).toBeGreaterThan(lifetimeWeight);
+      }
+    }
+  });
+
   it("register plugin", async () => {
     PluginManager.registerPlugin("test", TestPluginFactory);
 

@@ -114,7 +114,36 @@ describe("internal pool eviction", () => {
     }
   });
 
-  it("provider issues clients bound to their pool and evicts only its own clients", async () => {
+  it("evicting a client discards it from its own pool and leaves other pools and clients untouched", async () => {
+    const provider = new InternalPooledConnectionProvider();
+    const poolA = createPool();
+    const poolB = createPool();
+    const rawA = createRawClient();
+    const otherRawA = createRawClient();
+    const rawB = createRawClient();
+    poolA.connect = jest.fn<() => Promise<any>>().mockResolvedValueOnce(rawA).mockResolvedValueOnce(otherRawA);
+    poolB.connect = jest.fn(() => Promise.resolve(rawB));
+
+    provider.internalPool = poolA;
+    const clientA = await provider.getPoolConnection(hostInfo, new Map());
+    const otherClientA = await provider.getPoolConnection(hostInfo, new Map());
+    provider.internalPool = poolB;
+    const clientB = await provider.getPoolConnection(hostInfo, new Map());
+
+    expect(provider.evictClient(clientA)).toBe(true);
+    await clientA.end();
+    await otherClientA.end();
+    await clientB.end();
+
+    expect(poolA.discardClient).toHaveBeenCalledTimes(1);
+    expect(poolA.discardClient).toHaveBeenCalledWith(rawA);
+    expect(rawA.release).not.toHaveBeenCalled();
+    expect(otherRawA.release).toHaveBeenCalledTimes(1);
+    expect(poolB.discardClient).not.toHaveBeenCalled();
+    expect(rawB.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("provider issues clients bound to their pool and does not evict clients it did not issue", async () => {
     const provider = new InternalPooledConnectionProvider();
     const pool = createPool();
     const raw = createRawClient();

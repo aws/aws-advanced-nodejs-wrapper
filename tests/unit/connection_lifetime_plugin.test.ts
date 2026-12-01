@@ -35,6 +35,7 @@ import {
 import { HostListProviderService } from "../../common/lib/host_list_provider_service";
 import { OldConnectionSuggestionAction } from "../../common/lib/old_connection_suggestion_action";
 import { Messages } from "../../common/lib/utils/messages";
+import { SubscribedMethodHelper } from "../../common/lib/utils/subscribed_method_helper";
 
 const MS = 1_000_000n;
 const LIFETIME_MS = 1000;
@@ -150,8 +151,20 @@ describe("connectionLifetimePluginTest", () => {
     expect(() => createPlugin(createProps(value))).toThrow(IllegalArgumentError);
   });
 
-  it.each([[1], ["1"], [" 300000 "]])("valid lifetime '%s' is accepted", (value) => {
-    expect(() => createPlugin(createProps(value))).not.toThrow();
+  it.each([
+    [1, 1],
+    ["1", 1],
+    [" 300000 ", 300000]
+  ])("valid lifetime '%s' is parsed as %d ms", async (value, expectedMs) => {
+    const plugin = createPlugin(createProps(value, "close"));
+    initializeOriginalHost(plugin);
+    const client = (await initializeConnection(plugin)) as FakeClient;
+
+    setMillis(expectedMs - 1);
+    await expect(plugin.execute("query", methodFunc, [])).resolves.toBe("result");
+    setMillis(expectedMs);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
+    expect(client.end).toHaveBeenCalledTimes(1);
   });
 
   it.each([[""], ["invalid"], ["closed"], ["Close"], [" reconnect "], [1]])("unsupported action '%s' fails fast", (value) => {
@@ -171,9 +184,7 @@ describe("connectionLifetimePluginTest", () => {
 
   it("subscribes only to network-bound and required lifecycle methods", () => {
     const methods = createPlugin(createProps(LIFETIME_MS)).getSubscribedMethods();
-    for (const method of ["query", "execute", "commit", "rollback", "beginTransaction", "initHostProvider", "connect", "notifyConnectionChanged"]) {
-      expect(methods.has(method)).toBe(true);
-    }
+    expect(methods).toEqual(new Set([...SubscribedMethodHelper.NETWORK_BOUND_METHODS, "initHostProvider", "connect", "notifyConnectionChanged"]));
     for (const method of ["end", "release", "destroy", "escape", "*"]) {
       expect(methods.has(method)).toBe(false);
     }
@@ -330,9 +341,10 @@ describe("connectionLifetimePluginTest", () => {
     const error = await plugin.execute("query", methodFunc, []).catch((e) => e);
     expect(error).toBeInstanceOf(ConnectionLifetimeSuccessError);
     expect(error).not.toBeInstanceOf(ConnectionLifetimeExpiredError);
-    expect(error.message).toBe(Messages.get("ConnectionLifetimeSuccessError.connectionChanged"));
+    expect(error.message).toBe(Messages.get("ConnectionLifetimePlugin.connectionChanged"));
     expect(methodFunc).not.toHaveBeenCalled();
-    expect(pluginService.connect).toHaveBeenCalledWith(originalHost, expect.any(Map), plugin);
+    expect(pluginService.connect).toHaveBeenCalledWith(originalHost, plugin["properties"], plugin);
+    expect(plugin["properties"]).toEqual(createProps(LIFETIME_MS));
     expect(pluginService.setCurrentClient).toHaveBeenCalledWith(replacement, originalHost);
     expect(pluginService.currentClient.targetClient).toBe(replacement);
     expect(client.end).not.toHaveBeenCalled();
@@ -362,7 +374,8 @@ describe("connectionLifetimePluginTest", () => {
     setMillis(LIFETIME_MS);
 
     await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeSuccessError);
-    expect(pluginService.connect).toHaveBeenCalledWith(originalHost, expect.any(Map), plugin);
+    expect(pluginService.connect).toHaveBeenCalledWith(originalHost, plugin["properties"], plugin);
+    expect(plugin["properties"]).toEqual(createProps(LIFETIME_MS));
     expect(pluginService.setCurrentClient).toHaveBeenCalledWith(expect.anything(), originalHost);
   });
 
@@ -542,6 +555,96 @@ describe("connectionLifetimePluginTest", () => {
 
     await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeSuccessError);
     expect(methodFunc).toHaveBeenCalledTimes(1);
+  });
+
+  it("concurrent expired calls share a failed reconnect", async () => {
+    const { plugin } = await createInitializedPlugin();
+    const connectFailure = new Error("connect failed");
+    let rejectConnect: (error: Error) => void = () => {};
+    pluginService.connect.mockImplementation(() => new Promise<ClientWrapper>((_, reject) => (rejectConnect = reject)));
+    setMillis(LIFETIME_MS);
+
+    const first = plugin.execute("query", methodFunc, []).catch((e) => e);
+    const second = plugin.execute("query", methodFunc, []).catch((e) => e);
+    rejectConnect(connectFailure);
+
+    const [firstError, secondError] = [await first, await second];
+    expect(firstError).toBeInstanceOf(ConnectionLifetimeFailedError);
+    expect(secondError).toBe(firstError);
+    expect(firstError.cause).toBe(connectFailure);
+    expect(pluginService.connect).toHaveBeenCalledTimes(1);
+    expect(methodFunc).not.toHaveBeenCalled();
+  });
+
+  it("concurrent expired calls with the close action end the client once", async () => {
+    const { plugin, client } = await createInitializedPlugin("close");
+    let resolveEnd: () => void = () => {};
+    client.end.mockImplementation(() => new Promise<void>((resolve) => (resolveEnd = resolve)));
+    setMillis(LIFETIME_MS);
+
+    const first = plugin.execute("query", methodFunc, []).catch((e) => e);
+    const second = plugin.execute("query", methodFunc, []).catch((e) => e);
+    resolveEnd();
+
+    expect(await first).toBeInstanceOf(ConnectionLifetimeExpiredError);
+    expect(await second).toBeInstanceOf(ConnectionLifetimeExpiredError);
+    expect(client.end).toHaveBeenCalledTimes(1);
+    expect(methodFunc).not.toHaveBeenCalled();
+  });
+
+  it("a failing end of the unattached replacement does not mask the reconnect failure", async () => {
+    const { plugin, client } = await createInitializedPlugin();
+    const replacement = createClient();
+    const installFailure = new Error("install failed");
+    replacement.end.mockRejectedValue(new Error("end failed"));
+    pluginService.connect.mockResolvedValue(replacement);
+    pluginService.setCurrentClient.mockRejectedValueOnce(installFailure);
+    setMillis(LIFETIME_MS);
+
+    const error = await plugin.execute("query", methodFunc, []).catch((e) => e);
+    expect(error).toBeInstanceOf(ConnectionLifetimeFailedError);
+    expect(error.cause).toBe(installFailure);
+    expect(replacement.end).toHaveBeenCalledTimes(1);
+    expect(pluginService.currentClient.targetClient).toBe(client);
+  });
+
+  it("failing ends after a partial installation do not mask the installation failure", async () => {
+    const { plugin, client } = await createInitializedPlugin();
+    const replacement = createClient();
+    const installFailure = new Error("session state failed");
+    replacement.end.mockRejectedValue(new Error("replacement end failed"));
+    client.end.mockRejectedValue(new Error("previous end failed"));
+    pluginService.connect.mockResolvedValue(replacement);
+    pluginService.setCurrentClient.mockImplementationOnce(async (newClient: ClientWrapper) => {
+      pluginService.currentClient.targetClient = newClient;
+      throw installFailure;
+    });
+    setMillis(LIFETIME_MS);
+
+    const error = await plugin.execute("query", methodFunc, []).catch((e) => e);
+    expect(error).toBeInstanceOf(ConnectionLifetimeFailedError);
+    expect(error.cause).toBe(installFailure);
+    expect(replacement.end).toHaveBeenCalledTimes(1);
+    expect(client.end).toHaveBeenCalledTimes(1);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
+  });
+
+  it("an installation failure that returns the previous client closes neither connection", async () => {
+    const { plugin, client } = await createInitializedPlugin();
+    const installFailure = new Error("install failed");
+    pluginService.connect.mockResolvedValue(client);
+    pluginService.setCurrentClient.mockRejectedValueOnce(installFailure);
+    setMillis(LIFETIME_MS);
+
+    const error = await plugin.execute("query", methodFunc, []).catch((e) => e);
+    expect(error).toBeInstanceOf(ConnectionLifetimeFailedError);
+    expect(error.cause).toBe(installFailure);
+    expect(client.end).not.toHaveBeenCalled();
+    expect(pluginService.currentClient.targetClient).toBe(client);
+
+    // The plugin is not terminal, so the next call tries to reconnect again.
+    pluginService.connect.mockResolvedValue(createClient());
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeSuccessError);
   });
 
   it("notification returns no opinion", async () => {
