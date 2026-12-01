@@ -55,11 +55,11 @@ The pending call is not executed when the plugin closes or reconnects the connec
 
 ## Close Action
 
-With `connectionLifetimeAction` set to `close`, the plugin closes the current physical connection and throws a `ConnectionLifetimeError`.
+With `connectionLifetimeAction` set to `close`, the plugin closes the current physical connection and throws a `ConnectionLifetimeExpiredError`.
 If closing the connection fails, the failure is available as the error's `cause`.
 
 The client remains permanently unusable after this error.
-Every later network-bound call throws `ConnectionLifetimeError`.
+Every later network-bound call throws `ConnectionLifetimeExpiredError`.
 The application should call `end()` and create a new client.
 
 ## Reconnect Action
@@ -77,7 +77,7 @@ Application code that retries after a [successful failover](./UsingTheFailoverPl
 
 If opening or installing the replacement connection fails, the plugin throws a `ConnectionLifetimeFailedError`, with the original failure available as its `cause`.
 The lifetime is not reset, so the next network-bound call tries to reconnect again.
-If the replacement was installed but the switch did not complete, the plugin closes both connections and later network-bound calls throw `ConnectionLifetimeError`.
+If the replacement was installed but the switch did not complete, the plugin closes both connections and later network-bound calls throw `ConnectionLifetimeExpiredError`.
 
 When several calls are in flight on the same client at the moment it expires, the plugin opens a single replacement connection and every one of those calls receives the outcome of that reconnect.
 
@@ -95,13 +95,13 @@ After the transaction ends, the first network-bound call runs the configured act
 | -------------------------------- | :----------------------: | ------------------------------------------------------------------------------ |
 | `ConnectionLifetimeSuccessError` |           Yes            | Reconfigure session state if required and retry the pending operation.         |
 | `ConnectionLifetimeFailedError`  |        Not always        | Retry later, or call `end()` and create a new client if the error is repeated. |
-| `ConnectionLifetimeError`        |            No            | Call `end()` and create a new client.                                          |
+| `ConnectionLifetimeExpiredError` |            No            | Call `end()` and create a new client.                                          |
 
-All three errors are exported from the wrapper package and extend `AwsWrapperError`.
-None of them extends another, so each needs its own check.
+All three errors are exported from the wrapper package and extend `ConnectionLifetimeError`, which extends `AwsWrapperError`.
+Catch `ConnectionLifetimeError` to handle every lifetime outcome in one place, or check the subclasses to tell them apart.
 
 ```typescript
-import { ConnectionLifetimeError, ConnectionLifetimeFailedError, ConnectionLifetimeSuccessError } from "aws-advanced-nodejs-wrapper";
+import { ConnectionLifetimeExpiredError, ConnectionLifetimeFailedError, ConnectionLifetimeSuccessError } from "aws-advanced-nodejs-wrapper";
 
 try {
   await client.query("SELECT 1");
@@ -111,7 +111,7 @@ try {
     await client.query("SELECT 1");
   } else if (error instanceof ConnectionLifetimeFailedError) {
     // The replacement connection could not be opened. Retry later, or create a new client.
-  } else if (error instanceof ConnectionLifetimeError) {
+  } else if (error instanceof ConnectionLifetimeExpiredError) {
     // The client was closed. Create a new client.
   } else {
     throw error;

@@ -25,6 +25,7 @@ import { PluginService } from "../plugin_service";
 import {
   AwsWrapperError,
   ConnectionLifetimeError,
+  ConnectionLifetimeExpiredError,
   ConnectionLifetimeFailedError,
   ConnectionLifetimeSuccessError,
   IllegalArgumentError
@@ -129,7 +130,7 @@ export class ConnectionLifetimePlugin extends AbstractConnectionPlugin {
     }
 
     if (this.terminal) {
-      throw new ConnectionLifetimeError();
+      throw new ConnectionLifetimeExpiredError();
     }
 
     if (this.pendingReconnect && this.pendingReconnect.expiredClient === this.pluginService.getCurrentClient().targetClient) {
@@ -191,12 +192,12 @@ export class ConnectionLifetimePlugin extends AbstractConnectionPlugin {
     return this.timedClientCreationTime !== null && this.nanoTime() - this.timedClientCreationTime >= this.connectionLifetimeNanos;
   }
 
-  private async closeCurrentClient(): Promise<ConnectionLifetimeError> {
+  private async closeCurrentClient(): Promise<ConnectionLifetimeExpiredError> {
     // Set before the first await so concurrent calls on this client fail instead of reaching the closing connection.
     this.terminal = true;
     const currentClient = this.pluginService.getCurrentClient().targetClient;
     if (!currentClient) {
-      return new ConnectionLifetimeError();
+      return new ConnectionLifetimeExpiredError();
     }
 
     logger.debug(Messages.get("ConnectionLifetimePlugin.closing", currentClient.hostInfo?.hostAndPort ?? "<null>"));
@@ -207,12 +208,12 @@ export class ConnectionLifetimePlugin extends AbstractConnectionPlugin {
       await currentClient.end();
     } catch (error: any) {
       logger.warn(Messages.get("ConnectionLifetimePlugin.closeConnectionFailed", error?.message));
-      return new ConnectionLifetimeError(error);
+      return new ConnectionLifetimeExpiredError(error);
     }
-    return new ConnectionLifetimeError();
+    return new ConnectionLifetimeExpiredError();
   }
 
-  private async reconnect(): Promise<AwsWrapperError> {
+  private async reconnect(): Promise<ConnectionLifetimeError> {
     const previousClient = this.pluginService.getCurrentClient().targetClient ?? null;
     let replacementClient: ClientWrapper | null = null;
     try {

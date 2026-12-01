@@ -83,7 +83,7 @@ const MESSAGES: Record<string, string> = {
     "Unable to close the unused replacement connection after a connection lifetime reconnect failure: %s",
   "ConnectionLifetimePlugin.failedInstallationConnectionCloseFailed":
     "Unable to close a connection after a replacement connection was only partially installed: %s",
-  "ConnectionLifetimeError.connectionClosed": "The connection has reached its maximum lifetime and is closed.",
+  "ConnectionLifetimeExpiredError.connectionClosed": "The connection has reached its maximum lifetime and is closed.",
   "ConnectionLifetimeSuccessError.connectionChanged":
     "The active connection changed because its configured maximum lifetime was reached. The pending call was not executed. Re-configure session state if required and retry the operation.",
   "ConnectionLifetimeFailedError.unableToReconnect":

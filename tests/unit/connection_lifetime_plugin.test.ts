@@ -25,7 +25,9 @@ import { SimpleHostAvailabilityStrategy } from "../../common/lib/host_availabili
 import { WrapperProperties } from "../../common/lib/wrapper_property";
 import { FullServicesContainer } from "../../common/lib/utils/full_services_container";
 import {
+  AwsWrapperError,
   ConnectionLifetimeError,
+  ConnectionLifetimeExpiredError,
   ConnectionLifetimeFailedError,
   ConnectionLifetimeSuccessError,
   IllegalArgumentError
@@ -185,7 +187,7 @@ describe("connectionLifetimePluginTest", () => {
     expect(methodFunc).toHaveBeenCalledTimes(1);
 
     setMillis(LIFETIME_MS);
-    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeError);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
     expect(methodFunc).toHaveBeenCalledTimes(1);
     expect(client.end).toHaveBeenCalledTimes(1);
   });
@@ -194,8 +196,8 @@ describe("connectionLifetimePluginTest", () => {
     const { plugin, client } = await createInitializedPlugin("close");
     setMillis(LIFETIME_MS);
 
-    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeError);
-    await expect(plugin.execute("commit", methodFunc, [])).rejects.toThrow(ConnectionLifetimeError);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
+    await expect(plugin.execute("commit", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
 
     expect(methodFunc).not.toHaveBeenCalled();
     expect(client.end).toHaveBeenCalledTimes(1);
@@ -207,7 +209,7 @@ describe("connectionLifetimePluginTest", () => {
     const { plugin, client } = await createInitializedPlugin("close");
     setMillis(LIFETIME_MS);
 
-    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeError);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
 
     expect(pluginService.evictClient).toHaveBeenCalledTimes(1);
     expect(pluginService.evictClient).toHaveBeenCalledWith(client);
@@ -221,14 +223,14 @@ describe("connectionLifetimePluginTest", () => {
     setMillis(LIFETIME_MS);
 
     const error = await plugin.execute("query", methodFunc, []).catch((e) => e);
-    expect(error).toBeInstanceOf(ConnectionLifetimeError);
+    expect(error).toBeInstanceOf(ConnectionLifetimeExpiredError);
     expect(error.cause).toBe(closeFailure);
   });
 
   it("terminal state does not block non-network methods", async () => {
     const { plugin } = await createInitializedPlugin("close");
     setMillis(LIFETIME_MS);
-    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeError);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
 
     await expect(plugin.execute("end", methodFunc, [])).resolves.toBe("result");
     await expect(plugin.execute("release", methodFunc, [])).resolves.toBe("result");
@@ -253,7 +255,7 @@ describe("connectionLifetimePluginTest", () => {
     await pluginService.install(client, [HostChangeOptions.INITIAL_CONNECTION]);
 
     setMillis(LIFETIME_MS);
-    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeError);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
   });
 
   it("host-only notification does not reset the timestamp", async () => {
@@ -263,7 +265,7 @@ describe("connectionLifetimePluginTest", () => {
     await plugin.notifyConnectionChanged(new Set([HostChangeOptions.HOSTNAME, HostChangeOptions.HOST_CHANGED]));
 
     setMillis(LIFETIME_MS);
-    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeError);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
   });
 
   it("connection switched by another plugin uses its own creation time", async () => {
@@ -280,7 +282,7 @@ describe("connectionLifetimePluginTest", () => {
     await expect(plugin.execute("query", methodFunc, [])).resolves.toBe("result");
 
     setMillis(LIFETIME_MS + 300);
-    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeError);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
   });
 
   it("connection not seen through connect is timestamped on first notice", async () => {
@@ -295,7 +297,7 @@ describe("connectionLifetimePluginTest", () => {
     await expect(plugin.execute("query", methodFunc, [])).resolves.toBe("result");
 
     setMillis(LIFETIME_MS + 500);
-    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeError);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
   });
 
   it("switching back to a cached connection retains its original creation time", async () => {
@@ -309,7 +311,7 @@ describe("connectionLifetimePluginTest", () => {
     await pluginService.install(client);
 
     setMillis(LIFETIME_MS);
-    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeError);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
     expect(client.end).toHaveBeenCalledTimes(1);
     expect(other.end).not.toHaveBeenCalled();
   });
@@ -327,7 +329,7 @@ describe("connectionLifetimePluginTest", () => {
 
     const error = await plugin.execute("query", methodFunc, []).catch((e) => e);
     expect(error).toBeInstanceOf(ConnectionLifetimeSuccessError);
-    expect(error).not.toBeInstanceOf(ConnectionLifetimeError);
+    expect(error).not.toBeInstanceOf(ConnectionLifetimeExpiredError);
     expect(error.message).toBe(Messages.get("ConnectionLifetimeSuccessError.connectionChanged"));
     expect(methodFunc).not.toHaveBeenCalled();
     expect(pluginService.connect).toHaveBeenCalledWith(originalHost, expect.any(Map), plugin);
@@ -467,7 +469,7 @@ describe("connectionLifetimePluginTest", () => {
     expect(plugin["connectionCreationTimes"].has(client)).toBe(false);
 
     setMillis(0);
-    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeError);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
     expect(methodFunc).not.toHaveBeenCalled();
   });
 
@@ -506,7 +508,7 @@ describe("connectionLifetimePluginTest", () => {
     expect(client.end).not.toHaveBeenCalled();
 
     pluginService.inTransaction = false;
-    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeError);
+    await expect(plugin.execute("query", methodFunc, [])).rejects.toThrow(ConnectionLifetimeExpiredError);
     expect(client.end).toHaveBeenCalledTimes(1);
   });
 
@@ -548,4 +550,14 @@ describe("connectionLifetimePluginTest", () => {
       OldConnectionSuggestionAction.NO_OPINION
     );
   });
+
+  it.each([ConnectionLifetimeExpiredError, ConnectionLifetimeFailedError, ConnectionLifetimeSuccessError])(
+    "%p extends ConnectionLifetimeError and AwsWrapperError",
+    (errorClass) => {
+      const error = new errorClass();
+      expect(error).toBeInstanceOf(ConnectionLifetimeError);
+      expect(error).toBeInstanceOf(AwsWrapperError);
+      expect(error.name).toBe(errorClass.name);
+    }
+  );
 });
