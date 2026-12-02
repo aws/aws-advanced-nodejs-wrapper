@@ -16,7 +16,8 @@ We encourage users to verify their configurations and ensure that their configur
 
 The following plugins operate independently of connection management and are compatible with all plugins, database types, and endpoint types:
 
-| Plugin                                             | Description                                             |
-| -------------------------------------------------- | ------------------------------------------------------- |
-| [dev](../using-plugins/UsingTheDeveloperPlugin.md) | Developer utility plugin for debugging and diagnostics. |
-| executeTime                                        | Logs the time taken to execute any client method.       |
+| Plugin                                                                     | Description                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [dev](../using-plugins/UsingTheDeveloperPlugin.md)                         | Developer utility plugin for debugging and diagnostics.                                                                                                                                                                                                      |
+| executeTime                                                                | Logs the time taken to execute any client method.                                                                                                                                                                                                            |
+| [connectionLifetime](../using-plugins/UsingTheConnectionLifetimePlugin.md) | Closes or replaces a physical connection once it reaches its configured lifetime. With `connectionLifetimeAction=reconnect`, the replacement goes to the host the application originally supplied, not to a host chosen by read/write splitting or failover. |

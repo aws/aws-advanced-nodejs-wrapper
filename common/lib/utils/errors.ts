@@ -40,7 +40,7 @@ export class FailoverError extends AwsWrapperError {}
 
 export class FailoverSuccessError extends FailoverError {
   constructor(message?: string, cause?: any) {
-    super(Messages.get("Failover.connectionChangedError"));
+    super(message ?? Messages.get("Failover.connectionChangedError"), cause);
   }
 }
 
@@ -57,3 +57,38 @@ export class AwsTimeoutError extends AwsWrapperError {}
 export class InternalQueryTimeoutError extends AwsTimeoutError {}
 
 export class UnavailableHostError extends AwsWrapperError {}
+
+/**
+ * The base class of the errors the Connection Lifetime Plugin throws when a connection reaches its configured maximum
+ * lifetime.
+ */
+export class ConnectionLifetimeError extends AwsWrapperError {}
+
+/**
+ * The connection reached its configured maximum lifetime and was closed. The client cannot be used again.
+ */
+export class ConnectionLifetimeExpiredError extends ConnectionLifetimeError {
+  constructor(cause?: any) {
+    super(Messages.get("ConnectionLifetimePlugin.connectionClosed"), cause);
+  }
+}
+
+/**
+ * The connection reached its configured maximum lifetime and a replacement connection could not be established.
+ * The original error is available as `cause`.
+ */
+export class ConnectionLifetimeFailedError extends ConnectionLifetimeError {
+  constructor(cause?: any) {
+    super(Messages.get("ConnectionLifetimePlugin.unableToReconnect"), cause);
+  }
+}
+
+/**
+ * The connection reached its configured maximum lifetime and was replaced with a new connection. The pending call
+ * was not executed. The client is still usable, so the operation can be retried.
+ */
+export class ConnectionLifetimeSuccessError extends ConnectionLifetimeError {
+  constructor(cause?: any) {
+    super(Messages.get("ConnectionLifetimePlugin.connectionChanged"), cause);
+  }
+}

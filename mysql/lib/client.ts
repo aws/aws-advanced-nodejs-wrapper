@@ -26,6 +26,7 @@ import { RdsMySQLDatabaseDialect } from "./dialect/rds_mysql_database_dialect";
 import {
   AwsPoolConfig,
   AwsWrapperError,
+  ConnectionLifetimeSuccessError,
   ConnectionProvider,
   FailoverSuccessError,
   HostInfo,
@@ -650,7 +651,7 @@ export class AwsMySQLPoolClient implements MySQLPoolClient {
       await awsMySQLPooledConnection.end();
       return res;
     } catch (error: any) {
-      if (!(error instanceof FailoverSuccessError)) {
+      if (!(error instanceof FailoverSuccessError || error instanceof ConnectionLifetimeSuccessError)) {
         // Release pooled connection.
         await awsMySQLPooledConnection.end();
       }
