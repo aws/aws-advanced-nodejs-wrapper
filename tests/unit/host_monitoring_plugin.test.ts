@@ -128,6 +128,23 @@ describe("host monitoring plugin test", () => {
     expect(queryCounter).toBe(1);
   });
 
+  it.each([
+    "group-test-name.rw-XYZ.db-cluster-group.us-east-2.rds.amazonaws.com",
+    "group-test-name.ro-XYZ.db-cluster-group.us-east-2.rds.amazonaws.com",
+    "database-test-name.XYZ.data-group.us-east-2.rds.amazonaws.com",
+    "database-test-name.ro-XYZ.data-group.us-east-2.rds.amazonaws.com"
+  ])("execute with group endpoint %s monitors the endpoint when the connection cannot be identified", async (host: string) => {
+    when(mockHostInfo1.host).thenReturn(host);
+    when(mockPluginService.identifyConnection(anything(), anything())).thenResolve(null);
+    initializePlugin();
+    await plugin.execute(MONITOR_METHOD_NAME, incrementQueryCounter, {});
+
+    verify(mockPluginService.identifyConnection(anything(), anything())).once();
+    verify(mockPluginService.setCurrentClient(anything(), anything())).never();
+    verify(mockMonitorService.startMonitoring(anything(), anything(), anything(), anything(), anything(), anything())).once();
+    expect(queryCounter).toBe(1);
+  });
+
   it("execute cleanup when checking connection status throws error", async () => {
     initializePlugin();
 

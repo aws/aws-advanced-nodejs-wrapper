@@ -62,6 +62,7 @@ const MESSAGES: Record<string, string> = {
   "RdsHostListProvider.clusterInstanceHostPatternNotSupportedForRdsCustom":
     "A custom RDS url can't be used as the 'clusterInstanceHostPattern' configuration setting.",
   "ConnectionStringHostListProvider.parsedListEmpty": "Can't parse connection string: '%s'.",
+  "ConnectionStringHostListProvider.errorIdentifyConnection": "Unable to identify the connection, host alias query failed: '%s'.",
   "HostIdCacheService.errorIdentifyConnection": "An error occurred while identifying the connection's host ID.",
   "ExecuteTimePlugin.executeTime": "Executed method '%s' in %s milliseconds.",
   "ConnectTimePlugin.connectTime": "Connected to '%s' in %s milliseconds.",

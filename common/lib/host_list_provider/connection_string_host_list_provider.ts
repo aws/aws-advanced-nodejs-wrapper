@@ -24,6 +24,7 @@ import { Messages } from "../utils/messages";
 import { WrapperProperties } from "../wrapper_property";
 import { StaticHostListProvider } from "./host_list_provider";
 import { ClientWrapper } from "../client_wrapper";
+import { logger } from "../../logutils";
 
 export class ConnectionStringHostListProvider implements StaticHostListProvider {
   hostList: HostInfo[] = [];
@@ -83,7 +84,14 @@ export class ConnectionStringHostListProvider implements StaticHostListProvider 
     if (!client.client) {
       return null;
     }
-    const instance = await this.hostListProviderService.getDialect().getHostAliasAndParseResults(client.client);
+    let instance: string;
+    try {
+      instance = await this.hostListProviderService.getDialect().getHostAliasAndParseResults(client.client);
+    } catch (error: any) {
+      // The endpoint did not answer the host alias query, so the connection cannot be matched to a host.
+      logger.debug(Messages.get("ConnectionStringHostListProvider.errorIdentifyConnection", error.message));
+      return null;
+    }
     const topology = await this.refresh();
     if (!topology || topology.length == 0) {
       return null;
