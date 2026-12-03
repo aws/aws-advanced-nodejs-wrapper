@@ -4,6 +4,30 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/#semantic-versioning-200).
 
+## [3.1.0] - 2026-12-03
+
+### :magic_wand: Added
+
+- [Connection Lifetime Plugin](https://github.com/aws/aws-advanced-nodejs-wrapper/blob/main/docs/using-the-nodejs-wrapper/using-plugins/UsingTheConnectionLifetimePlugin.md), enabled with the `connectionLifetime` plugin code, which limits how long a client uses one physical connection. Once a connection reaches `connectionLifetimeMs`, the next network-bound call triggers the action set by `connectionLifetimeAction`. With `reconnect`, the default, the plugin replaces the connection with a new one to the original host and throws `ConnectionLifetimeSuccessError`. With `close`, it closes the connection and throws `ConnectionLifetimeExpiredError`. The pending call does not run in either case, and the plugin takes no action inside a transaction ([PR #723](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/723), [PR #731](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/731)).
+- The wrapper now recognizes RDS cluster group endpoints (`<name>.rw-<id>.db-cluster-group.<region>.rds.amazonaws.com` and its `ro-` reader form) and data group endpoints (`<name>.<id>.data-group.<region>.rds.amazonaws.com` and its `ro-` reader form). The Host Monitoring Plugin (`efm`) and the connection string host list provider no longer fail the connection when the wrapper cannot identify the instance behind it. They continue without the instance details ([PR #722](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/722)).
+- `verifyInactiveClusterWriterEndpointConnectionType` parameter for the [Aurora Initial Connection Strategy Plugin](https://github.com/aws/aws-advanced-nodejs-wrapper/blob/main/docs/using-the-nodejs-wrapper/using-plugins/UsingTheAuroraInitialConnectionStrategyPlugin.md#inactive-writer-cluster-endpoints). It controls whether the plugin verifies that a connection opened through a writer cluster endpoint that may be inactive is a writer. The writer endpoint of an Aurora Global Database secondary region is one example. The default, `writer`, keeps the previous behavior ([PR #727](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/727)).
+- A [configuration assistant](https://github.com/aws/aws-advanced-nodejs-wrapper/blob/main/docs/NODEJS-WRAPPER-CONFIGURATION-ASSISTANT.md) document that AI coding tools can use to help configure the wrapper, linked from [Getting Started](https://github.com/aws/aws-advanced-nodejs-wrapper/blob/main/docs/GettingStarted.md) ([PR #707](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/707)).
+
+### :crab: Changed
+
+- `setSchema` on PostgreSQL and `setCatalog` on MySQL now treat the value as a schema or catalog name, not as SQL text, and quote it where needed, so names containing spaces or hyphens are set correctly ([PR #711](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/711)). This changes how some values are interpreted:
+  - A PostgreSQL schema name that needs quoting is now matched exactly, including case. A plain name such as `MySchema` is still sent unquoted and folded to lower case; pass `"MySchema"` in double quotes to keep its case.
+  - On MySQL, `setCatalog` always quotes the name with backticks, so the database name is used exactly as given.
+  - A value written as an SQL string literal, such as `setSchema("'my_schema'")`, is now taken as a name that includes the single quotes, and sets a schema that does not exist. Pass the bare name, `setSchema("my_schema")`, instead.
+
+### :bug: Fixed
+
+- Setting `verifyOpenedConnectionType` to `none` now turns off role verification. The wrapper previously ignored the parameter and still ran a role query on every new connection, including each connection taken from a pool. The Aurora Initial Connection Strategy Plugin also ran another role query when it connected to a known reader instance ([PR #721](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/721), [Issue #717](https://github.com/aws/aws-advanced-nodejs-wrapper/issues/717)).
+- The Blue/Green Deployment Plugin no longer starts status monitoring with a database dialect that does not support blue/green deployments ([PR #724](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/724)).
+- The Blue/Green Deployment Plugin now keeps the cluster endpoints read from the status table when it collects the topology. Previously, it dropped them. Connect and execute routings created for a specific host now match that host, where they previously did not match any host ([PR #719](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/719)).
+- The blue/green `No entries in status table` message is now logged at debug level instead of warning ([PR #712](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/712)).
+- The Prisma example now imports `AwsPgClient` from `aws-advanced-nodejs-wrapper/pg` and pins `prisma` to `6.0.1` ([PR #726](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/726)).
+
 ## [3.0.1] - 2026-10-21
 
 ### :crab: Changed
@@ -159,6 +183,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 The Amazon Web Services (AWS) Advanced NodeJS Wrapper allows an application to take advantage of the features of clustered Aurora databases.
 
+[3.1.0]: https://github.com/aws/aws-advanced-nodejs-wrapper/compare/3.0.1...3.1.0
 [3.0.1]: https://github.com/aws/aws-advanced-nodejs-wrapper/compare/3.0.0...3.0.1
 [3.0.0]: https://github.com/aws/aws-advanced-nodejs-wrapper/compare/2.1.1...3.0.0
 [2.1.1]: https://github.com/aws/aws-advanced-nodejs-wrapper/compare/2.1.0...2.1.1
