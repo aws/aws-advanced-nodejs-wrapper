@@ -70,6 +70,14 @@ export abstract class AbstractReadWriteSplittingPlugin extends AbstractConnectio
   }
 
   override async notifyConnectionChanged(changes: Set<HostChangeOptions>): Promise<OldConnectionSuggestionAction> {
+    if (changes.has(HostChangeOptions.CONNECTION_OBJECT_CHANGED)) {
+      const currentTargetClient = this.pluginService.getCurrentClient().targetClient;
+      const isCachedClient = currentTargetClient === this.writerTargetClient || currentTargetClient === this.readerCacheItem?.get(true);
+      if (!isCachedClient) {
+        await this.closeIdleClients();
+      }
+    }
+
     try {
       await this.updateInternalClientInfo();
     } catch (e) {
