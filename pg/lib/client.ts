@@ -25,7 +25,6 @@ import { AuroraPgDatabaseDialect } from "./dialect/aurora_pg_database_dialect";
 import {
   AwsPoolConfig,
   AwsWrapperError,
-  ConnectionLifetimeSuccessError,
   ConnectionProvider,
   FailoverSuccessError,
   HostInfo,
@@ -432,7 +431,7 @@ export class AwsPgPoolClient implements PgPoolClient {
       await awsPgPooledConnection.end();
       return res as any;
     } catch (error: any) {
-      if (!(error instanceof FailoverSuccessError || error instanceof ConnectionLifetimeSuccessError)) {
+      if (!(error instanceof FailoverSuccessError)) {
         // Release pooled connection.
         await awsPgPooledConnection.end();
       }

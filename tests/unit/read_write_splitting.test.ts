@@ -377,6 +377,49 @@ describe("reader write splitting test", () => {
     expect(suggestion).toEqual(OldConnectionSuggestionAction.NO_OPINION);
   });
 
+  it("test notify connection changed closes cached clients superseded by another plugin", async () => {
+    const mockPluginServiceInstance = instance(mockPluginService);
+    const cachedWriter: ClientWrapper = instance(mock(MySQLClientWrapper));
+    const replacement: ClientWrapper = instance(mock(MySQLClientWrapper));
+
+    when(mockPluginService.getHosts()).thenReturn(defaultHosts);
+    when(mockPluginService.getCurrentClient()).thenReturn({ targetClient: replacement } as any);
+    when(mockPluginService.getCurrentHostInfo()).thenReturn(writerHost);
+
+    const target = new TestReadWriteSplitting(
+      mockPluginServiceInstance,
+      properties,
+      mockHostListProviderService,
+      cachedWriter,
+      clientWrapper_undefined
+    );
+
+    await target.notifyConnectionChanged(new Set([HostChangeOptions.CONNECTION_OBJECT_CHANGED]));
+
+    verify(mockPluginService.abortTargetClient(cachedWriter)).once();
+  });
+
+  it("test notify connection changed keeps the cached client it switched to", async () => {
+    const mockPluginServiceInstance = instance(mockPluginService);
+    const cachedWriter: ClientWrapper = instance(mock(MySQLClientWrapper));
+
+    when(mockPluginService.getHosts()).thenReturn(defaultHosts);
+    when(mockPluginService.getCurrentClient()).thenReturn({ targetClient: cachedWriter } as any);
+    when(mockPluginService.getCurrentHostInfo()).thenReturn(writerHost);
+
+    const target = new TestReadWriteSplitting(
+      mockPluginServiceInstance,
+      properties,
+      mockHostListProviderService,
+      cachedWriter,
+      clientWrapper_undefined
+    );
+
+    await target.notifyConnectionChanged(new Set([HostChangeOptions.CONNECTION_OBJECT_CHANGED]));
+
+    verify(mockPluginService.abortTargetClient(anything())).never();
+  });
+
   it("test notify non initial connection", async () => {
     const mockPluginServiceInstance = instance(mockPluginService);
 
