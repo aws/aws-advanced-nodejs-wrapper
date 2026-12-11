@@ -103,6 +103,15 @@ export class DatabaseDialectManager implements DatabaseDialectProvider {
         return this.dialect;
       }
 
+      if (type === RdsUrlType.RDS_CLUSTER_GROUP_WRITER || type === RdsUrlType.RDS_CLUSTER_GROUP_READER) {
+        // The routing layer forwards statements to a member cluster, so a probe would describe the member.
+        this.canUpdate = false;
+        this.dialectCode = DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_MYSQL;
+        this.dialect = <DatabaseDialect>this.knownDialectsByCode.get(DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_MYSQL);
+        this.logCurrentDialect();
+        return this.dialect;
+      }
+
       if (type.isRdsCluster) {
         this.canUpdate = true;
         this.dialectCode = DatabaseDialectCodes.AURORA_MYSQL;
@@ -140,6 +149,15 @@ export class DatabaseDialectManager implements DatabaseDialectProvider {
         this.canUpdate = false;
         this.dialectCode = DatabaseDialectCodes.GLOBAL_AURORA_PG;
         this.dialect = <DatabaseDialect>this.knownDialectsByCode.get(DatabaseDialectCodes.GLOBAL_AURORA_PG);
+        this.logCurrentDialect();
+        return this.dialect;
+      }
+
+      if (type === RdsUrlType.RDS_CLUSTER_GROUP_WRITER || type === RdsUrlType.RDS_CLUSTER_GROUP_READER) {
+        // The routing layer forwards statements to a member cluster, so a probe would describe the member.
+        this.canUpdate = false;
+        this.dialectCode = DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_PG;
+        this.dialect = <DatabaseDialect>this.knownDialectsByCode.get(DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_PG);
         this.logCurrentDialect();
         return this.dialect;
       }

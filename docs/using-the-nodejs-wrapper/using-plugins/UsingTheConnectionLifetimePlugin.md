@@ -3,6 +3,33 @@
 The Connection Lifetime Plugin limits how long the AWS Advanced NodeJS Wrapper uses a physical database connection.
 When an expired connection is about to make a network-bound call, the plugin either closes the connection or reconnects to the host originally supplied by the application.
 
+## Use Cases
+
+### Aurora DB Cluster Group Routing Endpoints
+
+The routing layer behind a [database cluster group for Aurora](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/databaseclustergroups.html) routing endpoint closes every client connection 12 hours after it opened, even a connection in steady use.
+A connection also stays on the router it opened on, so only new connections reach routers that the routing layer adds as it scales.
+AWS recommends retiring connections well before the 12-hour limit, for example after 30 minutes, so that they pick up changes in the routing layer and in the member clusters. See [Managing connections](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/databaseclustergroups-connection-management.html).
+The plugin enforces that limit for applications that hold connections outside a pool, or whose pool has no maximum lifetime setting:
+
+```typescript
+import { AwsPgClient } from "aws-advanced-nodejs-wrapper/pg";
+
+const client = new AwsPgClient({
+  host: "<cluster-group-name>.rw-<XYZ>.db-cluster-group.us-east-2.rds.amazonaws.com",
+  port: 5432,
+  user: "<username>",
+  password: "<password>",
+  database: "postgres",
+  plugins: "connectionLifetime",
+  connectionLifetimeMs: 1800000
+});
+```
+
+The plugin applies the same lifetime to every connection and adds no jitter, so connections opened together expire together.
+When connections open together, such as at application start, prefer a pool maximum lifetime with jitter, or stagger the connections, because the routing layer can reject bursts of new connections.
+Topology-based plugins such as failover and read/write splitting are not compatible with the routing endpoint. See [Database URL types compatibility](../compatibility/CompatibilityEndpoints.md).
+
 ## Enabling the Connection Lifetime Plugin
 
 Add the plugin code `connectionLifetime` to the [`plugins`](../UsingTheNodejsWrapper.md#connection-plugin-manager-parameters) value.

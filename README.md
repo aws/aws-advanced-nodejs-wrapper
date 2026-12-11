@@ -39,6 +39,12 @@ The AWS Advanced NodeJS Wrapper also works with RDS provided databases that are 
 
 Please visit [this page](./docs/using-the-nodejs-wrapper/UsingTheNodejsWrapper.md#using-the-aws-advanced-nodejs-wrapper-with-plain-rds-databases) for more information.
 
+### Using the AWS Advanced NodeJS Wrapper with Aurora Data Groups and DB Cluster Groups
+
+[Aurora data groups](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups.html) and [database cluster groups for Aurora](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/databaseclustergroups.html) are in preview. Their endpoints do not lead to a fixed set of database instances. A data group endpoint follows its data group when the data group moves to another DB cluster. A DB cluster group routing endpoint leads to an AWS-managed routing layer that sends each statement to the member cluster holding the data.
+
+Plugins that depend on the cluster topology, such as failover, enhanced failure monitoring, read/write splitting, Blue/Green and the initial connection strategy, are not compatible with either endpoint. Set `plugins` explicitly when you connect to one, because the default plugins are topology-based. See [Database URL types compatibility](./docs/using-the-nodejs-wrapper/compatibility/CompatibilityEndpoints.md).
+
 ## Getting Started
 
 For more information on how to download the AWS Advanced NodeJS Wrapper, minimum requirements to use it,

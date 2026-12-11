@@ -44,6 +44,7 @@ import { isDialectTopologyAware } from "../../common/lib/database_dialect/topolo
 import { MySQLClient, MySQLPoolClient } from "./mysql_client";
 import { DriverConnectionProvider } from "../../common/lib/driver_connection_provider";
 import { GlobalAuroraMySQLDatabaseDialect } from "./dialect/global_aurora_mysql_database_dialect";
+import { AuroraDbClusterGroupMySQLDatabaseDialect } from "./dialect/aurora_db_cluster_group_mysql_database_dialect";
 import { AwsClientConfig, WrapperProperties } from "../../common/lib/wrapper_property";
 
 export interface AwsMySQLClientConfig extends ConnectionOptions, AwsClientConfig {}
@@ -54,7 +55,8 @@ class BaseAwsMySQLClient extends AwsClient implements MySQLClient {
     [DatabaseDialectCodes.RDS_MYSQL, new RdsMySQLDatabaseDialect()],
     [DatabaseDialectCodes.AURORA_MYSQL, new AuroraMySQLDatabaseDialect()],
     [DatabaseDialectCodes.GLOBAL_AURORA_MYSQL, new GlobalAuroraMySQLDatabaseDialect()],
-    [DatabaseDialectCodes.RDS_MULTI_AZ_MYSQL, new RdsMultiAZClusterMySQLDatabaseDialect()]
+    [DatabaseDialectCodes.RDS_MULTI_AZ_MYSQL, new RdsMultiAZClusterMySQLDatabaseDialect()],
+    [DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_MYSQL, new AuroraDbClusterGroupMySQLDatabaseDialect()]
   ]);
 
   constructor(config: AwsMySQLClientConfig, connectionProvider?: ConnectionProvider) {
