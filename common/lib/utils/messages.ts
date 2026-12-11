@@ -174,8 +174,8 @@ const MESSAGES: Record<string, string> = {
   "Authentication.connectError": "Error occurred while opening a connection: %s",
   "Authentication.invalidPort": "Port number: %s is not valid. Port number should be greater than zero. Falling back to default port.",
   "AuthenticationToken.tokenExpirationLessThanZero": "Authentication token expiration time must be a non-negative value.",
-  "AuthenticationToken.useCachedToken": "Use cached authentication token = '%s'",
-  "AuthenticationToken.generatedNewToken": "Generated new authentication token = '%s'",
+  "AuthenticationToken.useCachedToken": "Use cached authentication token.",
+  "AuthenticationToken.generatedNewToken": "Generated new authentication token.",
   "OktaCredentialsProviderFactory.samlAssertionUrl": "Okta SAML assertion URL: '%s'",
   "OktaCredentialsProviderFactory.sessionTokenRequestFailed":
     "Failed to retrieve session token from Okta, please ensure the provided Okta username, password and endpoint are correct.",
