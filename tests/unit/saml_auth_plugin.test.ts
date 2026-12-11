@@ -26,8 +26,11 @@ import { CredentialsProviderFactory } from "../../common/lib/plugins/federated_a
 import { DatabaseDialect } from "../../common/lib/database_dialect/database_dialect";
 import { NullTelemetryFactory } from "../../common/lib/utils/telemetry/null_telemetry_factory";
 import { PgClientWrapper } from "../../common/lib/pg_client_wrapper";
+import { Messages } from "../../common/lib/utils/messages";
+import { logger } from "../../common/logutils";
 
-const testToken = "testToken";
+const testToken = "pg.testdb.us-east-2.rds.amazonaws.com:5432/?Action=connect&DBUser=iamUser&X-Amz-Signature=testsignature";
+const testTokenMasked = "pg.testdb.***ature";
 const defaultPort = 5432;
 const dbUser = "iamUser";
 const expirationFiveMinutes = 5 * 60 * 1000;
@@ -145,6 +148,17 @@ describe.each([
     expect(WrapperProperties.PASSWORD.get(props)).toBe(testToken);
     expect(WrapperProperties.IDP_USERNAME.get(props)).toBe(expectedUser);
     expect(WrapperProperties.IDP_PASSWORD.get(props)).toBe(expectedPassword);
+  });
+
+  it("testTokenIsRedactedInLogs", async () => {
+    const spyLogger = spy(logger);
+    when(spyIamAuthUtils.generateAuthenticationToken(anything(), anything(), anything(), anything(), anything(), anything())).thenResolve(testToken);
+
+    await plugin.connect(hostInfo, props, true, mockConnectFunc); // generates a new token
+    await plugin.connect(hostInfo, props, true, mockConnectFunc); // reuses the cached token
+
+    verify(spyLogger.debug(Messages.get("AuthenticationToken.generatedNewToken", testTokenMasked))).once();
+    verify(spyLogger.debug(Messages.get("AuthenticationToken.useCachedToken", testTokenMasked))).once();
   });
 
   it("testUsingIamHost", async () => {

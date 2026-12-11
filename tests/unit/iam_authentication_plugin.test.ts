@@ -21,12 +21,17 @@ import { SimpleHostAvailabilityStrategy } from "../../common/lib/host_availabili
 import { AwsClient } from "../../common/lib/aws_client";
 import { WrapperProperties } from "../../common/lib/wrapper_property";
 import fetch from "node-fetch";
-import { anything, instance, mock, reset, spy, when } from "ts-mockito";
+import { anything, instance, mock, reset, spy, verify, when } from "ts-mockito";
 import { IamAuthUtils, TokenInfo } from "../../common/lib/utils/iam_auth_utils";
 import { NullTelemetryFactory } from "../../common/lib/utils/telemetry/null_telemetry_factory";
+import { Messages } from "../../common/lib/utils/messages";
+import { logger } from "../../common/logutils";
 
-const GENERATED_TOKEN: string = "generatedToken";
-const TEST_TOKEN: string = "testToken";
+const GENERATED_TOKEN: string =
+  "pg.testdb.us-east-2.rds.amazonaws.com:5432/?Action=connect&DBUser=postgresqlUser&X-Amz-Signature=signature0generated";
+const GENERATED_TOKEN_MASKED: string = "pg.testdb.***rated";
+const TEST_TOKEN: string = "pg.testdb.us-east-2.rds.amazonaws.com:5432/?Action=connect&DBUser=postgresqlUser&X-Amz-Signature=signature00cached";
+const TEST_TOKEN_MASKED: string = "pg.testdb.***ached";
 const DEFAULT_PG_PORT: number = 5432;
 const DEFAULT_MYSQL_PORT: number = 3306;
 
@@ -60,6 +65,10 @@ const mockPluginService: PluginServiceImpl = mock(PluginServiceImpl);
 const mockClient: AwsClient = mock(AwsClient);
 
 class IamAuthenticationPluginTestClass extends IamAuthenticationPlugin {
+  static clearCache() {
+    IamAuthenticationPlugin.tokenCache.clear();
+  }
+
   put(key: string, token: TokenInfo) {
     IamAuthenticationPlugin.tokenCache.set(key, token);
   }
@@ -109,6 +118,7 @@ describe("testIamAuth", () => {
   });
 
   afterEach(() => {
+    IamAuthenticationPluginTestClass.clearCache();
     reset(spyIamAuthUtils);
     PluginManager.releaseResources();
   });
@@ -200,8 +210,35 @@ describe("testIamAuth", () => {
     await testToken(PG_HOST_INFO_WITH_REGION, plugin);
   });
 
+  it("testTokenIsRedactedInLogs", async () => {
+    // The token is a presigned URL carrying an access key id, a session token and a signature, and it logs in as the
+    // database user until it expires, so a log line may only ever carry its masked form. Verifying the exact masked
+    // message also proves the unmasked one was not logged in its place.
+    when(mockClient.defaultPort).thenReturn(DEFAULT_PG_PORT);
+    const spyLogger = spy(logger);
+
+    const plugin = new IamAuthenticationPluginTestClass(instance(mockPluginService), instance(spyIamAuthUtils));
+    await testGenerateToken(PG_HOST_INFO, plugin); // generates a new token
+    plugin.put(PG_CACHE_KEY, new TokenInfo(TEST_TOKEN, Date.now() + 300000));
+    await testToken(PG_HOST_INFO, plugin); // reuses the cached token
+
+    verify(spyLogger.debug(Messages.get("AuthenticationToken.generatedNewToken", GENERATED_TOKEN_MASKED))).once();
+    verify(spyLogger.debug(Messages.get("AuthenticationToken.useCachedToken", TEST_TOKEN_MASKED))).once();
+  });
+
   it("testAwsSupportedRegionsUrlExists", async () => {
     const res = await fetch("https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.RegionsAndAvailabilityZones.html");
     expect(res.status).toEqual(200);
+  });
+});
+
+describe("testMaskToken", () => {
+  it("testKeepsPrefixAndSuffix", () => {
+    expect(TokenInfo.maskToken("0123456789abcdefghij98765")).toEqual("0123456789***98765");
+  });
+
+  it("testReplacesTokenShorterThanTheMask", () => {
+    expect(TokenInfo.maskToken("0123456789abcde")).toEqual("***");
+    expect(TokenInfo.maskToken("")).toEqual("***");
   });
 });
