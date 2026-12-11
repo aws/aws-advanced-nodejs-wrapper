@@ -17,17 +17,22 @@ The AWS Advanced NodeJS Wrapper is a wrapper that requires an underlying driver.
 
 Dialect codes specify what kind of database any connections will be made to.
 
-| Dialect Code Reference | Value                | Database                                                                                                                                           |
-| ---------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AURORA_MYSQL`         | `aurora-mysql`       | Aurora MySQL                                                                                                                                       |
-| `RDS_MULTI_AZ_MYSQL`   | `rds-multi-az-mysql` | [Amazon RDS MySQL Multi-AZ DB Cluster Deployments](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/multi-az-db-clusters-concepts.html)      |
-| `RDS_MYSQL`            | `rds-mysql`          | Amazon RDS MySQL                                                                                                                                   |
-| `MYSQL`                | `mysql`              | MySQL                                                                                                                                              |
-| `AURORA_PG`            | `aurora-pg`          | Aurora PostgreSQL                                                                                                                                  |
-| `RDS_MULTI_AZ_PG`      | `rds-multi-az-pg`    | [Amazon RDS PostgreSQL Multi-AZ DB Cluster Deployments](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/multi-az-db-clusters-concepts.html) |
-| `RDS_PG`               | `rds-pg`             | Amazon RDS PostgreSQL                                                                                                                              |
-| `PG`                   | `pg`                 | PostgreSQL                                                                                                                                         |
-| `CUSTOM`               | `custom`             | See [custom dialects](#custom-dialects). This code is not required when using custom dialects.                                                     |
+| Dialect Code Reference          | Value                           | Database                                                                                                                                                             |
+| ------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AURORA_MYSQL`                  | `aurora-mysql`                  | Aurora MySQL                                                                                                                                                         |
+| `RDS_MULTI_AZ_MYSQL`            | `rds-multi-az-mysql`            | [Amazon RDS MySQL Multi-AZ DB Cluster Deployments](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/multi-az-db-clusters-concepts.html)                        |
+| `AURORA_DB_CLUSTER_GROUP_MYSQL` | `aurora-db-cluster-group-mysql` | [Aurora MySQL DB cluster group routing endpoint](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/databaseclustergroups-connection-management.html)      |
+| `RDS_MYSQL`                     | `rds-mysql`                     | Amazon RDS MySQL                                                                                                                                                     |
+| `MYSQL`                         | `mysql`                         | MySQL                                                                                                                                                                |
+| `AURORA_PG`                     | `aurora-pg`                     | Aurora PostgreSQL                                                                                                                                                    |
+| `RDS_MULTI_AZ_PG`               | `rds-multi-az-pg`               | [Amazon RDS PostgreSQL Multi-AZ DB Cluster Deployments](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/multi-az-db-clusters-concepts.html)                   |
+| `AURORA_DB_CLUSTER_GROUP_PG`    | `aurora-db-cluster-group-pg`    | [Aurora PostgreSQL DB cluster group routing endpoint](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/databaseclustergroups-connection-management.html) |
+| `RDS_PG`                        | `rds-pg`                        | Amazon RDS PostgreSQL                                                                                                                                                |
+| `PG`                            | `pg`                            | PostgreSQL                                                                                                                                                           |
+| `CUSTOM`                        | `custom`                        | See [custom dialects](#custom-dialects). This code is not required when using custom dialects.                                                                       |
+
+> [!NOTE]
+> A DB cluster group routing endpoint (`.rw-` or `.ro-` under `.db-cluster-group.`) forwards each statement to a member cluster, so anything the wrapper asks the server describes that member rather than the router. The wrapper selects `aurora-db-cluster-group-pg` or `aurora-db-cluster-group-mysql` from the host name and does not refine it, and the host list stays the routing endpoint. See [Database URL types compatibility](./compatibility/CompatibilityEndpoints.md) for the plugins that work at that endpoint.
 
 ## Custom Dialects
 

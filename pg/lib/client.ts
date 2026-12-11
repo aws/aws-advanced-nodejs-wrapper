@@ -42,6 +42,7 @@ import { isDialectTopologyAware } from "../../common/lib/database_dialect/topolo
 import { PgClient, PgPoolClient } from "./pg_client";
 import { DriverConnectionProvider } from "../../common/lib/driver_connection_provider";
 import { GlobalAuroraPgDatabaseDialect } from "./dialect/global_aurora_pg_database_dialect";
+import { AuroraDbClusterGroupPgDatabaseDialect } from "./dialect/aurora_db_cluster_group_pg_database_dialect";
 import { AwsClientConfig, WrapperProperties } from "../../common/lib/wrapper_property";
 
 export interface AwsPgClientConfig extends ClientConfig, AwsClientConfig {}
@@ -52,7 +53,8 @@ class BaseAwsPgClient extends AwsClient implements PgClient {
     [DatabaseDialectCodes.RDS_PG, new RdsPgDatabaseDialect()],
     [DatabaseDialectCodes.AURORA_PG, new AuroraPgDatabaseDialect()],
     [DatabaseDialectCodes.GLOBAL_AURORA_PG, new GlobalAuroraPgDatabaseDialect()],
-    [DatabaseDialectCodes.RDS_MULTI_AZ_PG, new RdsMultiAZClusterPgDatabaseDialect()]
+    [DatabaseDialectCodes.RDS_MULTI_AZ_PG, new RdsMultiAZClusterPgDatabaseDialect()],
+    [DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_PG, new AuroraDbClusterGroupPgDatabaseDialect()]
   ]);
 
   constructor(config: AwsPgClientConfig, connectionProvider?: ConnectionProvider) {

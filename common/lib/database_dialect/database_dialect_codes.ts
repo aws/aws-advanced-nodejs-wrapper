@@ -19,6 +19,8 @@ export class DatabaseDialectCodes {
   static readonly AURORA_MYSQL: string = "aurora-mysql";
   static readonly RDS_MYSQL: string = "rds-mysql";
   static readonly MYSQL: string = "mysql";
+  // https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/databaseclustergroups-connection-management.html
+  static readonly AURORA_DB_CLUSTER_GROUP_MYSQL: string = "aurora-db-cluster-group-mysql";
   // https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/multi-az-db-clusters-concepts.html
   static readonly RDS_MULTI_AZ_MYSQL: string = "rds-multi-az-mysql";
   static readonly GLOBAL_AURORA_PG: string = "global-aurora-pg";
@@ -27,5 +29,7 @@ export class DatabaseDialectCodes {
   // https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/multi-az-db-clusters-concepts.html
   static readonly RDS_MULTI_AZ_PG: string = "rds-multi-az-pg";
   static readonly PG: string = "pg";
+  // https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/databaseclustergroups-connection-management.html
+  static readonly AURORA_DB_CLUSTER_GROUP_PG: string = "aurora-db-cluster-group-pg";
   static readonly CUSTOM: string = "custom";
 }
