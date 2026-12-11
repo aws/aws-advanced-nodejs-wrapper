@@ -102,7 +102,7 @@ export class IamAuthenticationPlugin extends AbstractConnectionPlugin implements
     const isCachedToken: boolean = tokenInfo !== undefined && !tokenInfo.isExpired();
 
     if (isCachedToken && tokenInfo) {
-      logger.debug(Messages.get("AuthenticationToken.useCachedToken", tokenInfo.token));
+      logger.debug(Messages.get("AuthenticationToken.useCachedToken"));
       WrapperProperties.PASSWORD.set(props, tokenInfo.token);
     } else {
       const tokenExpiry: number = Date.now() + tokenExpirationSec * 1000;
@@ -115,7 +115,7 @@ export class IamAuthenticationPlugin extends AbstractConnectionPlugin implements
         this.pluginService
       );
       this.fetchTokenCounter.inc();
-      logger.debug(Messages.get("AuthenticationToken.generatedNewToken", token));
+      logger.debug(Messages.get("AuthenticationToken.generatedNewToken"));
       WrapperProperties.PASSWORD.set(props, token);
       IamAuthenticationPlugin.tokenCache.set(cacheKey, new TokenInfo(token, tokenExpiry));
     }
@@ -142,7 +142,7 @@ export class IamAuthenticationPlugin extends AbstractConnectionPlugin implements
         this.pluginService
       );
       this.fetchTokenCounter.inc();
-      logger.debug(Messages.get("AuthenticationToken.generatedNewToken", token));
+      logger.debug(Messages.get("AuthenticationToken.generatedNewToken"));
       WrapperProperties.PASSWORD.set(props, token);
       IamAuthenticationPlugin.tokenCache.set(cacheKey, new TokenInfo(token, tokenExpiry));
       return connectFunc();

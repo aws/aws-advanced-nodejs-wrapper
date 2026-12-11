@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/#semantic-versioning-200).
 
+## [Unreleased]
+
+### :bug: Fixed
+
+- The IAM Authentication, Federated Authentication and Okta Authentication plugins no longer log the authentication token. The token is a presigned RDS URL that carries an access key id, a session token and a signature, so any log captured at debug level or finer contained a working database credential for the life of the token ([PR #734](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/734)).
+
 ## [3.1.0] - 2026-12-03
 
 ### :magic_wand: Added
