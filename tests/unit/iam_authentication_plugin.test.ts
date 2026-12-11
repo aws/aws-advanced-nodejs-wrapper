@@ -24,6 +24,8 @@ import fetch from "node-fetch";
 import { anything, instance, mock, reset, spy, when } from "ts-mockito";
 import { IamAuthUtils, TokenInfo } from "../../common/lib/utils/iam_auth_utils";
 import { NullTelemetryFactory } from "../../common/lib/utils/telemetry/null_telemetry_factory";
+import { logger } from "../../common/logutils";
+import { jest } from "@jest/globals";
 
 const GENERATED_TOKEN: string = "generatedToken";
 const TEST_TOKEN: string = "testToken";
@@ -198,6 +200,24 @@ describe("testIamAuth", () => {
     plugin.put(cacheKeyWithNewRegion, new TokenInfo(TEST_TOKEN, Date.now() + 300000));
 
     await testToken(PG_HOST_INFO_WITH_REGION, plugin);
+  });
+
+  it("testTokenIsNotLogged", async () => {
+    // The token is a presigned URL carrying an access key id, a session token and a signature, and
+    // it logs in as the database user until it expires, so no log level may ever contain it.
+    when(mockClient.defaultPort).thenReturn(DEFAULT_PG_PORT);
+    const debugSpy = jest.spyOn(logger, "debug");
+
+    const plugin = new IamAuthenticationPluginTestClass(instance(mockPluginService), instance(spyIamAuthUtils));
+    await testGenerateToken(PG_HOST_INFO, plugin); // generates a new token
+    plugin.put(PG_CACHE_KEY, new TokenInfo(TEST_TOKEN, Date.now() + 300000));
+    await testToken(PG_HOST_INFO, plugin); // reuses the cached token
+
+    expect(debugSpy).toHaveBeenCalled();
+    const logged = debugSpy.mock.calls.flat().join(" ");
+    expect(logged).not.toContain(GENERATED_TOKEN);
+    expect(logged).not.toContain(TEST_TOKEN);
+    debugSpy.mockRestore();
   });
 
   it("testAwsSupportedRegionsUrlExists", async () => {
