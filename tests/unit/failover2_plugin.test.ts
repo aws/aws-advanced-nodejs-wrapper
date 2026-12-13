@@ -133,6 +133,53 @@ describe("reader failover handler", () => {
     verify(mockPluginService.setCurrentClient(mockClientWrapper, anything())).once();
   });
 
+  async function failoverReaderCountingTimerTicks(): Promise<number> {
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 10);
+    try {
+      await expect(plugin.failoverReader()).rejects.toThrow(FailoverFailedError);
+    } finally {
+      clearInterval(timer);
+    }
+    return ticks;
+  }
+
+  it("test failover reader - retries the original readers each round without blocking the event loop", async () => {
+    const readerA = builder.withHost("readerA").withRole(HostRole.READER).build();
+    properties.set(WrapperProperties.FAILOVER_TIMEOUT_MS.name, 500);
+
+    when(mockPluginService.getHosts()).thenReturn([readerA]);
+    when(mockPluginService.forceMonitoringRefresh(false, anything())).thenResolve(true);
+    when(mockPluginService.getHostInfoByStrategy(HostRole.READER, anything(), anything())).thenCall(
+      (role: HostRole, strategy: string, hosts: HostInfo[]) => hosts[0]
+    );
+    when(mockPluginService.connect(anything(), anything(), anything())).thenReject(new AwsWrapperError("connection refused"));
+
+    initializePlugin(instance(mockPluginService));
+
+    const ticks = await failoverReaderCountingTimerTicks();
+
+    expect(ticks).toBeGreaterThan(0);
+    // The reader that failed in the first round is tried again in the later rounds.
+    verify(mockPluginService.connect(readerA, anything(), anything())).atLeast(2);
+  });
+
+  it("test failover reader - does not block the event loop when no reader can be selected", async () => {
+    const readerA = builder.withHost("readerA").withRole(HostRole.READER).build();
+    properties.set(WrapperProperties.FAILOVER_TIMEOUT_MS.name, 500);
+
+    when(mockPluginService.getHosts()).thenReturn([readerA]);
+    when(mockPluginService.forceMonitoringRefresh(false, anything())).thenResolve(true);
+    when(mockPluginService.getHostInfoByStrategy(HostRole.READER, anything(), anything())).thenThrow(new AwsWrapperError("No hosts available"));
+
+    initializePlugin(instance(mockPluginService));
+
+    const ticks = await failoverReaderCountingTimerTicks();
+
+    expect(ticks).toBeGreaterThan(0);
+    verify(mockPluginService.connect(anything(), anything(), anything())).never();
+  });
+
   it("test failover reader - connection throws error", async () => {
     const hostInfo = builder.withHost("hostA").build();
     const hosts = [hostInfo];
