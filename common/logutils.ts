@@ -40,6 +40,11 @@ export function uniqueId(prefix: string): string {
   return `${prefix}${Math.random().toString(16).slice(2)}`;
 }
 
+/**
+ * Receives a log line of the wrapper. `level` is the name of the log level, for example `"warn"`.
+ */
+export type AwsWrapperLogHandler = (level: string, message: string) => void;
+
 export class AwsWrapperLogger {
   private static readonly logger = createLogger({
     format: combine(
@@ -53,47 +58,69 @@ export class AwsWrapperLogger {
     level: logLevel ? logLevel : "warn"
   });
 
+  private static handler: AwsWrapperLogHandler | undefined;
+
+  /**
+   * Sets the log level of the wrapper. The value replaces the level from the `LOG_LEVEL` environment variable.
+   */
+  static setLevel(level: string): void {
+    AwsWrapperLogger.logger.level = level;
+  }
+
+  /**
+   * Sends each log line that passes the log level to the handler, instead of the console.
+   * Use this to write the wrapper's log lines with the logger of the application.
+   * Pass `undefined` to write to the console again.
+   */
+  static setLogHandler(handler: AwsWrapperLogHandler | undefined): void {
+    AwsWrapperLogger.handler = handler;
+  }
+
   get level() {
     return AwsWrapperLogger.logger.level;
   }
 
   log(logLevel: string, message: string) {
+    if (AwsWrapperLogger.handler) {
+      if (levels[logLevel as keyof typeof levels] <= levels[AwsWrapperLogger.logger.level as keyof typeof levels]) {
+        AwsWrapperLogger.handler(logLevel, message);
+      }
+      return;
+    }
     AwsWrapperLogger.logger.log(logLevel, message);
   }
 
   error(message: string) {
-    if (levels[AwsWrapperLogger.logger.level] >= levels.error) {
-      AwsWrapperLogger.logger.error(message);
-    }
+    this.write("error", message);
   }
 
   warn(message: string) {
-    if (levels[AwsWrapperLogger.logger.level] >= levels.warn) {
-      AwsWrapperLogger.logger.warn(message);
-    }
+    this.write("warn", message);
   }
 
   info(message: string) {
-    if (levels[AwsWrapperLogger.logger.level] >= levels.info) {
-      AwsWrapperLogger.logger.info(message);
-    }
+    this.write("info", message);
   }
 
   verbose(message: string) {
-    if (levels[AwsWrapperLogger.logger.level] >= levels.verbose) {
-      AwsWrapperLogger.logger.verbose(message);
-    }
+    this.write("verbose", message);
   }
 
   debug(message: string) {
-    if (levels[AwsWrapperLogger.logger.level] >= levels.debug) {
-      AwsWrapperLogger.logger.debug(message);
-    }
+    this.write("debug", message);
   }
 
   silly(message: string) {
-    if (levels[AwsWrapperLogger.logger.level] >= levels.silly) {
-      AwsWrapperLogger.logger.silly(message);
+    this.write("silly", message);
+  }
+
+  private write(level: keyof typeof levels, message: string) {
+    if (levels[AwsWrapperLogger.logger.level as keyof typeof levels] >= levels[level]) {
+      if (AwsWrapperLogger.handler) {
+        AwsWrapperLogger.handler(level, message);
+      } else {
+        AwsWrapperLogger.logger.log(level, message);
+      }
     }
   }
 }
