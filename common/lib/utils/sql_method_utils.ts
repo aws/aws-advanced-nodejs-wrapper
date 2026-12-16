@@ -128,7 +128,81 @@ export class SqlMethodUtils {
       return [];
     }
 
-    return sql.split(";");
+    return SqlMethodUtils.splitOnStatementSeparators(sql);
+  }
+
+  /**
+   * Splits a query on the semicolons that separate statements. A semicolon
+   * inside a quoted string, a quoted identifier or a comment is part of that
+   * token, not a separator: `INSERT INTO t VALUES ('a;commit')` is one
+   * statement, and a comment such as `/* note; commit *\/` must not hide the
+   * statement that follows it from the transaction checks.
+   */
+  static splitOnStatementSeparators(sql: string): string[] {
+    const statements: string[] = [];
+    let current = "";
+    let quote: string | null = null;
+    let escaped = false;
+    let lineComment = false;
+    let blockComment = false;
+
+    for (let i = 0; i < sql.length; i++) {
+      const char = sql[i];
+      const next = i + 1 < sql.length ? sql[i + 1] : "";
+
+      if (lineComment) {
+        current += char;
+        if (char === "\n") {
+          lineComment = false;
+        }
+        continue;
+      }
+      if (blockComment) {
+        current += char;
+        if (char === "*" && next === "/") {
+          current += next;
+          i++;
+          blockComment = false;
+        }
+        continue;
+      }
+      if (quote !== null) {
+        current += char;
+        if (escaped) {
+          escaped = false;
+          continue;
+        }
+        if (char === "\\") {
+          escaped = true;
+        } else if (char === quote) {
+          quote = null;
+        }
+        continue;
+      }
+
+      if (char === "'" || char === '"' || char === "`") {
+        quote = char;
+        current += char;
+      } else if (char === "-" && next === "-") {
+        lineComment = true;
+        current += char + next;
+        i++;
+      } else if (char === "#") {
+        lineComment = true;
+        current += char;
+      } else if (char === "/" && next === "*") {
+        blockComment = true;
+        current += char + next;
+        i++;
+      } else if (char === ";") {
+        statements.push(current);
+        current = "";
+      } else {
+        current += char;
+      }
+    }
+    statements.push(current);
+    return statements;
   }
 
   static parseMethodArgs(methodArgs: any, driverDialect: DriverDialect) {
