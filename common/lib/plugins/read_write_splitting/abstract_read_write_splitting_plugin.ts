@@ -32,7 +32,14 @@ import { convertMsToNanos, getTimeInNanos, logAndThrowError } from "../../utils/
 import { CacheItem } from "../../utils/cache_map";
 
 export abstract class AbstractReadWriteSplittingPlugin extends AbstractConnectionPlugin implements CanReleaseResources {
-  private static readonly subscribedMethods: Set<string> = new Set(["initHostProvider", "connect", "notifyConnectionChanged", "query"]);
+  private static readonly CLOSING_METHODS: Set<string> = new Set(["end", "release", "destroy"]);
+  private static readonly subscribedMethods: Set<string> = new Set([
+    "initHostProvider",
+    "connect",
+    "notifyConnectionChanged",
+    "query",
+    ...AbstractReadWriteSplittingPlugin.CLOSING_METHODS
+  ]);
 
   protected _hostListProviderService: HostListProviderService | undefined;
   protected pluginService: PluginService;
@@ -151,6 +158,15 @@ export abstract class AbstractReadWriteSplittingPlugin extends AbstractConnectio
   }
 
   override async execute<T>(methodName: string, executeFunc: () => Promise<T>, methodArgs: any): Promise<T> {
+    if (AbstractReadWriteSplittingPlugin.CLOSING_METHODS.has(methodName)) {
+      // The cached writer or reader is not the current client, so ending the client does not close it.
+      try {
+        return await executeFunc();
+      } finally {
+        await this.closeIdleClients();
+      }
+    }
+
     const statement = SqlMethodUtils.parseMethodArgs(methodArgs, this.pluginService.getDriverDialect());
     const statements = SqlMethodUtils.parseMultiStatementQueries(statement);
 

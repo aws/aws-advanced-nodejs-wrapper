@@ -68,7 +68,8 @@ class PluginChain<T> {
 }
 
 export class PluginManager {
-  private static readonly STRATEGY_PLUGIN_CHAIN_CACHE = new Map<ConnectionPlugin[], Set<ConnectionPlugin>>();
+  // Keyed by the plugin array of each client. A WeakMap lets the entry go when the client is collected.
+  private static STRATEGY_PLUGIN_CHAIN_CACHE = new WeakMap<ConnectionPlugin[], Set<ConnectionPlugin>>();
   private static readonly ALL_METHODS: string = "*";
   private static readonly CONNECT_METHOD = "connect";
   private static readonly FORCE_CONNECT_METHOD = "forceConnect";
@@ -76,7 +77,12 @@ export class PluginManager {
   private static readonly NOTIFY_CONNECTION_CHANGED_METHOD: string = "notifyConnectionChanged";
   private static readonly ACCEPTS_STRATEGY_METHOD: string = "acceptsStrategy";
   private static readonly GET_HOST_INFO_BY_STRATEGY_METHOD: string = "getHostInfoByStrategy";
-  private static PLUGINS: Set<ConnectionPlugin> = new Set();
+  // Weak references, so that the plugins of an ended client can be collected. releaseResources() reaches only the
+  // plugins that are still reachable, so a plugin must free its per-client resources when its client ends.
+  private static PLUGINS: Set<WeakRef<ConnectionPlugin>> = new Set();
+  private static readonly PLUGIN_FINALIZER = new FinalizationRegistry<WeakRef<ConnectionPlugin>>((ref) => {
+    PluginManager.PLUGINS.delete(ref);
+  });
   private readonly props: Map<string, any>;
   private _plugins: ConnectionPlugin[] = [];
   private readonly connectionProviderManager: ConnectionProviderManager;
@@ -109,7 +115,9 @@ export class PluginManager {
       );
     }
     for (const plugin of this._plugins) {
-      PluginManager.PLUGINS.add(plugin);
+      const ref = new WeakRef(plugin);
+      PluginManager.PLUGINS.add(ref);
+      PluginManager.PLUGIN_FINALIZER.register(plugin, ref, ref);
     }
   }
 
@@ -382,7 +390,17 @@ export class PluginManager {
     // This step allows all connection plugins a chance to clean up any dangling resources or
     // perform any last tasks before shutting down.
 
-    for (const plugin of PluginManager.PLUGINS) {
+    const plugins = new Set<ConnectionPlugin>();
+    for (const ref of PluginManager.PLUGINS) {
+      PluginManager.PLUGIN_FINALIZER.unregister(ref);
+      const plugin = ref.deref();
+      if (plugin) {
+        plugins.add(plugin);
+      }
+    }
+    PluginManager.PLUGINS = new Set();
+
+    for (const plugin of plugins) {
       if (PluginManager.implementsCanReleaseResources(plugin)) {
         try {
           await plugin.releaseResources();
@@ -392,10 +410,8 @@ export class PluginManager {
       }
     }
 
-    PluginManager.STRATEGY_PLUGIN_CHAIN_CACHE.clear();
+    PluginManager.STRATEGY_PLUGIN_CHAIN_CACHE = new WeakMap();
     await CoreServicesContainer.releaseResources();
-
-    PluginManager.PLUGINS = new Set();
   }
 
   getConnectionProvider(hostInfo: HostInfo | null, props: Map<string, any>): ConnectionProvider {
