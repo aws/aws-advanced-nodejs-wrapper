@@ -231,3 +231,24 @@ describe("test sql method utils", () => {
     expect(SqlMethodUtils.parseMethodArgs(methodArgs, new MySQL2DriverDialect())).toBe(expectedResult);
   });
 });
+
+describe("test statement separators inside quotes and comments", () => {
+  it.each([
+    ["select 'a;b'", ["select 'a;b'"]],
+    ['select "a;b"', ['select "a;b"']],
+    ["select `a;b`", ["select `a;b`"]],
+    ["select 'it''s; fine'", ["select 'it''s; fine'"]],
+    ["select 1 /* a; b */", ["select 1 /* a; b */"]],
+    ["select 1 -- a; b", ["select 1 -- a; b"]],
+    ["begin; select 1; commit", ["begin", " select 1", " commit"]],
+    ["select 1; select 'a;b'", ["select 1", " select 'a;b'"]]
+  ])("keeps %s together", (sql: string, expected: string[]) => {
+    expect(SqlMethodUtils.parseMultiStatementQueries(sql)).toEqual(expected);
+  });
+
+  it("does not let a comment hide the statement that follows it", () => {
+    expect(SqlMethodUtils.doesCloseTransaction("/* a;b */ commit")).toBe(true);
+    expect(SqlMethodUtils.doesOpenTransaction("/* a;b */ begin")).toBe(true);
+    expect(SqlMethodUtils.doesCloseTransaction("select 1 /* a; b */")).toBe(false);
+  });
+});
