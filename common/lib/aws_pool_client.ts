@@ -24,6 +24,11 @@ export interface AwsInternalPoolClient {
    */
   discardClient(client: any): void;
 
+  /**
+   * Sets the password that the pool uses for its new connections. Connections that are open keep their session.
+   */
+  setPassword(password: any): void;
+
   releaseResources(): Promise<void>;
 
   getIdleCount(): number;
