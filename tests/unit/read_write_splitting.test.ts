@@ -420,6 +420,42 @@ describe("reader write splitting test", () => {
     verify(mockPluginService.abortTargetClient(anything())).never();
   });
 
+  it("test end closes the cached idle writer", async () => {
+    const cachedWriter: ClientWrapper = instance(mock(MySQLClientWrapper));
+    const current: ClientWrapper = instance(mock(MySQLClientWrapper));
+    when(mockPluginService.getCurrentClient()).thenReturn({ targetClient: current } as any);
+
+    const target = new TestReadWriteSplitting(
+      instance(mockPluginService),
+      properties,
+      mockHostListProviderService,
+      cachedWriter,
+      clientWrapper_undefined
+    );
+
+    await target.execute("end", () => Promise.resolve(), []);
+
+    verify(mockPluginService.abortTargetClient(cachedWriter)).once();
+    expect(target.getWriterTargetClient()).toBeUndefined();
+  });
+
+  it("test end leaves the client it ends to the end call", async () => {
+    const cachedWriter: ClientWrapper = instance(mock(MySQLClientWrapper));
+    when(mockPluginService.getCurrentClient()).thenReturn({ targetClient: cachedWriter } as any);
+
+    const target = new TestReadWriteSplitting(
+      instance(mockPluginService),
+      properties,
+      mockHostListProviderService,
+      cachedWriter,
+      clientWrapper_undefined
+    );
+
+    await target.execute("end", () => Promise.resolve(), []);
+
+    verify(mockPluginService.abortTargetClient(anything())).never();
+  });
+
   it("test notify non initial connection", async () => {
     const mockPluginServiceInstance = instance(mockPluginService);
 
