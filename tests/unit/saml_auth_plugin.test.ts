@@ -26,6 +26,8 @@ import { CredentialsProviderFactory } from "../../common/lib/plugins/federated_a
 import { DatabaseDialect } from "../../common/lib/database_dialect/database_dialect";
 import { NullTelemetryFactory } from "../../common/lib/utils/telemetry/null_telemetry_factory";
 import { PgClientWrapper } from "../../common/lib/pg_client_wrapper";
+import { logger } from "../../common/logutils";
+import { jest } from "@jest/globals";
 
 const testToken = "testToken";
 const defaultPort = 5432;
@@ -145,6 +147,20 @@ describe.each([
     expect(WrapperProperties.PASSWORD.get(props)).toBe(testToken);
     expect(WrapperProperties.IDP_USERNAME.get(props)).toBe(expectedUser);
     expect(WrapperProperties.IDP_PASSWORD.get(props)).toBe(expectedPassword);
+  });
+
+  it("testTokenIsNotLogged", async () => {
+    // The token is a presigned URL carrying an access key id, a session token and a signature, and
+    // it logs in as the database user until it expires, so no log level may ever contain it.
+    const debugSpy = jest.spyOn(logger, "debug");
+    when(spyIamAuthUtils.generateAuthenticationToken(anything(), anything(), anything(), anything(), anything(), anything())).thenResolve(testToken);
+
+    await plugin.connect(hostInfo, props, true, mockConnectFunc); // generates a new token
+    await plugin.connect(hostInfo, props, true, mockConnectFunc); // reuses the cached token
+
+    expect(debugSpy).toHaveBeenCalled();
+    expect(debugSpy.mock.calls.flat().join(" ")).not.toContain(testToken);
+    debugSpy.mockRestore();
   });
 
   it("testUsingIamHost", async () => {

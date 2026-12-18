@@ -106,7 +106,7 @@ export class BaseSamlAuthPlugin extends AbstractConnectionPlugin {
     const isCachedToken: boolean = tokenInfo !== undefined && !tokenInfo.isExpired();
 
     if (isCachedToken && tokenInfo) {
-      logger.debug(Messages.get("AuthenticationToken.useCachedToken", tokenInfo.token));
+      logger.debug(Messages.get("AuthenticationToken.useCachedToken"));
       WrapperProperties.PASSWORD.set(props, tokenInfo.token);
     } else {
       await this.updateAuthenticationToken(hostInfo, props, region, cacheKey, host.host, credentialsProvider);
@@ -155,7 +155,7 @@ export class BaseSamlAuthPlugin extends AbstractConnectionPlugin {
       this.pluginService
     );
 
-    logger.debug(Messages.get("AuthenticationToken.generatedNewToken", token));
+    logger.debug(Messages.get("AuthenticationToken.generatedNewToken"));
     WrapperProperties.PASSWORD.set(props, token);
     this.pluginService.updateConfigWithProperties(props);
     this.tokenCacheInstance.set(cacheKey, new TokenInfo(token, tokenExpiry));
