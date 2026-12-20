@@ -113,7 +113,7 @@ export class SlidingExpirationCache<K, V> {
   clear(): void {
     for (const [key, val] of this.map.entries()) {
       if (val !== undefined && this._itemDisposalFunc !== undefined) {
-        this._itemDisposalFunc(val.get());
+        this._itemDisposalFunc(val.get(true));
       }
     }
     this.map.clear();
