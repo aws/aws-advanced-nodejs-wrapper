@@ -21,11 +21,13 @@ import { SimpleHostAvailabilityStrategy } from "../../common/lib/host_availabili
 import { AwsClient } from "../../common/lib/aws_client";
 import { WrapperProperties } from "../../common/lib/wrapper_property";
 import fetch from "node-fetch";
-import { anything, instance, mock, reset, spy, verify, when } from "ts-mockito";
+import { anything, deepEqual, instance, mock, reset, spy, verify, when } from "ts-mockito";
 import { IamAuthUtils, TokenInfo } from "../../common/lib/utils/iam_auth_utils";
 import { NullTelemetryFactory } from "../../common/lib/utils/telemetry/null_telemetry_factory";
 import { Messages } from "../../common/lib/utils/messages";
 import { logger } from "../../common/logutils";
+import { AwsCredentialsProviderHandler } from "../../common/lib/authentication/aws_credentials_manager";
+import { AwsCredentialIdentity } from "@smithy/types/dist-types/identity/awsCredentialIdentity";
 
 const GENERATED_TOKEN: string =
   "pg.testdb.us-east-2.rds.amazonaws.com:5432/?Action=connect&DBUser=postgresqlUser&X-Amz-Signature=signature0generated";
@@ -35,8 +37,28 @@ const TEST_TOKEN_MASKED: string = "pg.testdb.***ached";
 const DEFAULT_PG_PORT: number = 5432;
 const DEFAULT_MYSQL_PORT: number = 3306;
 
-const PG_CACHE_KEY = `us-east-2:pg.testdb.us-east-2.rds.amazonaws.com:${DEFAULT_PG_PORT}:postgresqlUser`;
-const MYSQL_CACHE_KEY = `us-east-2:mysql.testdb.us-east-2.rds.amazonaws.com:${DEFAULT_MYSQL_PORT}:mysqlUser`;
+const TEST_CREDENTIALS = { accessKeyId: "accessKeyId", secretAccessKey: "secretAccessKey", sessionToken: "sessionToken" };
+const OTHER_CREDENTIALS = { accessKeyId: "otherAccessKeyId", secretAccessKey: "otherSecretAccessKey", sessionToken: "otherSessionToken" };
+
+function credentialsHandler(credentials: AwsCredentialIdentity): AwsCredentialsProviderHandler {
+  return { getAwsCredentialsProvider: () => () => Promise.resolve(credentials) };
+}
+
+const iamAuthUtils = new IamAuthUtils();
+
+function cacheKey(port: number, user: string, hostname: string, region: string, credentials: AwsCredentialIdentity = TEST_CREDENTIALS): string {
+  return iamAuthUtils.getCacheKeyWithIdentity(
+    "iam",
+    port,
+    user,
+    hostname,
+    region,
+    iamAuthUtils.identityHash(credentials.accessKeyId, credentials.secretAccessKey, credentials.sessionToken)
+  );
+}
+
+const PG_CACHE_KEY = cacheKey(DEFAULT_PG_PORT, "postgresqlUser", "pg.testdb.us-east-2.rds.amazonaws.com", "us-east-2");
+const MYSQL_CACHE_KEY = cacheKey(DEFAULT_MYSQL_PORT, "mysqlUser", "mysql.testdb.us-east-2.rds.amazonaws.com", "us-east-2");
 
 const PG_HOST_INFO: HostInfo = new HostInfoBuilder({
   hostAvailabilityStrategy: new SimpleHostAvailabilityStrategy(),
@@ -108,6 +130,7 @@ describe("testIamAuth", () => {
     props.set(WrapperProperties.USER.name, "postgresqlUser");
     props.set(WrapperProperties.PASSWORD.name, "postgresqlPassword");
     props.set(WrapperProperties.PLUGINS.name, "iam");
+    props.set(WrapperProperties.CUSTOM_AWS_CREDENTIAL_PROVIDER_HANDLER.name, credentialsHandler(TEST_CREDENTIALS));
 
     when(mockPluginService.getCurrentClient()).thenReturn(instance(mockClient));
     when(mockPluginService.getTelemetryFactory()).thenReturn(new NullTelemetryFactory());
@@ -146,7 +169,7 @@ describe("testIamAuth", () => {
   it("testPostgresConnectWithInvalidPortFallbacksToHostPort", async () => {
     props.set(WrapperProperties.IAM_DEFAULT_PORT.name, 0);
 
-    const cacheKeyWithNewPort: string = `us-east-2:pg.testdb.us-east-2.rds.amazonaws.com:${PG_HOST_INFO_WITH_PORT.port}:postgresqlUser`;
+    const cacheKeyWithNewPort: string = cacheKey(PG_HOST_INFO_WITH_PORT.port, "postgresqlUser", "pg.testdb.us-east-2.rds.amazonaws.com", "us-east-2");
     const plugin = new IamAuthenticationPluginTestClass(instance(mockPluginService), instance(spyIamAuthUtils));
 
     plugin.put(cacheKeyWithNewPort, new TokenInfo(TEST_TOKEN, Date.now() + 300000));
@@ -158,7 +181,7 @@ describe("testIamAuth", () => {
     props.set(WrapperProperties.IAM_DEFAULT_PORT.name, 0);
     when(mockClient.defaultPort).thenReturn(DEFAULT_PG_PORT);
 
-    const cacheKeyWithNewPort: string = `us-east-2:pg.testdb.us-east-2.rds.amazonaws.com:${DEFAULT_PG_PORT}:postgresqlUser`;
+    const cacheKeyWithNewPort: string = cacheKey(DEFAULT_PG_PORT, "postgresqlUser", "pg.testdb.us-east-2.rds.amazonaws.com", "us-east-2");
     const plugin = new IamAuthenticationPluginTestClass(instance(mockPluginService), instance(spyIamAuthUtils));
 
     plugin.put(cacheKeyWithNewPort, new TokenInfo(TEST_TOKEN, Date.now() + 300000));
@@ -181,7 +204,7 @@ describe("testIamAuth", () => {
   });
 
   it("testConnectWithSpecifiedPort", async () => {
-    const cacheKeyWithSpecifiedPort: string = "us-east-2:pg.testdb.us-east-2.rds.amazonaws.com:1234:postgresqlUser";
+    const cacheKeyWithSpecifiedPort: string = cacheKey(1234, "postgresqlUser", "pg.testdb.us-east-2.rds.amazonaws.com", "us-east-2");
     const plugin = new IamAuthenticationPluginTestClass(instance(mockPluginService), instance(spyIamAuthUtils));
     plugin.put(cacheKeyWithSpecifiedPort, new TokenInfo(TEST_TOKEN, Date.now() + 300000));
 
@@ -192,7 +215,7 @@ describe("testIamAuth", () => {
     const iamDefaultPort: number = 9999;
     props.set(WrapperProperties.IAM_DEFAULT_PORT.name, iamDefaultPort);
 
-    const cacheKeyWithNewPort: string = `us-east-2:pg.testdb.us-east-2.rds.amazonaws.com:${iamDefaultPort}:postgresqlUser`;
+    const cacheKeyWithNewPort: string = cacheKey(iamDefaultPort, "postgresqlUser", "pg.testdb.us-east-2.rds.amazonaws.com", "us-east-2");
     const plugin = new IamAuthenticationPluginTestClass(instance(mockPluginService), instance(spyIamAuthUtils));
     plugin.put(cacheKeyWithNewPort, new TokenInfo(TEST_TOKEN, Date.now() + 300000));
 
@@ -203,7 +226,7 @@ describe("testIamAuth", () => {
     props.set(WrapperProperties.IAM_REGION.name, "us-west-1");
     when(mockClient.defaultPort).thenReturn(DEFAULT_PG_PORT);
 
-    const cacheKeyWithNewRegion: string = `us-west-1:pg.testdb.us-west-1.rds.amazonaws.com:${DEFAULT_PG_PORT}:postgresqlUser`;
+    const cacheKeyWithNewRegion: string = cacheKey(DEFAULT_PG_PORT, "postgresqlUser", "pg.testdb.us-west-1.rds.amazonaws.com", "us-west-1");
     const plugin = new IamAuthenticationPluginTestClass(instance(mockPluginService), instance(spyIamAuthUtils));
     plugin.put(cacheKeyWithNewRegion, new TokenInfo(TEST_TOKEN, Date.now() + 300000));
 
@@ -224,6 +247,24 @@ describe("testIamAuth", () => {
 
     verify(spyLogger.debug(Messages.get("AuthenticationToken.generatedNewToken", GENERATED_TOKEN_MASKED))).once();
     verify(spyLogger.debug(Messages.get("AuthenticationToken.useCachedToken", TEST_TOKEN_MASKED))).once();
+  });
+
+  it("testCachedTokenNotUsedForOtherCredentials", async () => {
+    when(mockClient.defaultPort).thenReturn(DEFAULT_PG_PORT);
+    const plugin = new IamAuthenticationPluginTestClass(instance(mockPluginService), instance(spyIamAuthUtils));
+
+    // A token cached for one set of credentials, reached with the same host, port, user and region but
+    // different credentials: a token is only accepted for the credentials it was generated for, so this
+    // connection generates its own instead of taking the cached one.
+    plugin.put(PG_CACHE_KEY, new TokenInfo(TEST_TOKEN, Date.now() + 300000));
+    props.set(WrapperProperties.CUSTOM_AWS_CREDENTIAL_PROVIDER_HANDLER.name, credentialsHandler(OTHER_CREDENTIALS));
+
+    await testGenerateToken(PG_HOST_INFO, plugin);
+
+    // The credentials that built the key are the ones the token is signed with.
+    verify(
+      spyIamAuthUtils.generateAuthenticationToken(anything(), anything(), anything(), anything(), deepEqual(OTHER_CREDENTIALS), anything())
+    ).once();
   });
 
   it("testAwsSupportedRegionsUrlExists", async () => {

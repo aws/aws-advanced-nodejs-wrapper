@@ -32,6 +32,7 @@ import { GlobalDbRegionUtils } from "../utils/global_db_region_utils";
 
 export class IamAuthenticationPlugin extends AbstractConnectionPlugin implements CanReleaseResources {
   private static readonly SUBSCRIBED_METHODS = new Set<string>(["connect", "forceConnect"]);
+  private static readonly CACHE_KEY_SCOPE = "iam";
   protected static readonly tokenCache = new Map<string, TokenInfo>();
   private readonly telemetryFactory;
   private readonly fetchTokenCounter;
@@ -96,7 +97,16 @@ export class IamAuthenticationPlugin extends AbstractConnectionPlugin implements
     if (tokenExpirationSec < 0) {
       throw new AwsWrapperError(Messages.get("AuthenticationToken.tokenExpirationLessThanZero"));
     }
-    const cacheKey: string = this.iamAuthUtils.getCacheKey(port, user, host.host, region);
+    const credentialsProvider = AwsCredentialsManager.getProvider(hostInfo, props);
+    const credentials = await this.iamAuthUtils.resolveCredentials(credentialsProvider);
+    const cacheKey: string = this.iamAuthUtils.getCacheKeyWithIdentity(
+      IamAuthenticationPlugin.CACHE_KEY_SCOPE,
+      port,
+      user,
+      host.host,
+      region,
+      this.iamAuthUtils.identityHash(credentials?.accessKeyId, credentials?.secretAccessKey, credentials?.sessionToken)
+    );
 
     const tokenInfo = IamAuthenticationPlugin.tokenCache.get(cacheKey);
     const isCachedToken: boolean = tokenInfo !== undefined && !tokenInfo.isExpired();
@@ -111,7 +121,7 @@ export class IamAuthenticationPlugin extends AbstractConnectionPlugin implements
         port,
         region,
         user,
-        AwsCredentialsManager.getProvider(hostInfo, props),
+        credentials ?? credentialsProvider,
         this.pluginService
       );
       this.fetchTokenCounter.inc();
@@ -138,7 +148,7 @@ export class IamAuthenticationPlugin extends AbstractConnectionPlugin implements
         port,
         region,
         user,
-        AwsCredentialsManager.getProvider(hostInfo, props),
+        credentials ?? credentialsProvider,
         this.pluginService
       );
       this.fetchTokenCounter.inc();

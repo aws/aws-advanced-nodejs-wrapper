@@ -21,6 +21,6 @@ import { IamAuthUtils } from "../../utils/iam_auth_utils";
 
 export class FederatedAuthPlugin extends BaseSamlAuthPlugin {
   constructor(pluginService: PluginService, credentialsProviderFactory: CredentialsProviderFactory, iamAuthUtils: IamAuthUtils = new IamAuthUtils()) {
-    super(pluginService, credentialsProviderFactory, "federatedAuth.fetchToken.count", iamAuthUtils);
+    super(pluginService, credentialsProviderFactory, "federatedAuth.fetchToken.count", "federatedAuth", iamAuthUtils);
   }
 }
