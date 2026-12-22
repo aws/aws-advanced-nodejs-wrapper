@@ -109,7 +109,7 @@
     "jest-html-reporter": "^4.4.0",
     "libpg-query": "^18.1.5",
     "lint-staged": "^16.4.0",
-    "mysql2": "^3.22.3",
+    "mysql2": "^3.25.0",
     "node-fetch": "^3.3.2",
     "pg": "^8.21.0",
     "prettier": "^3.8.3",
@@ -143,7 +143,7 @@
     "axios-cookiejar-support": "^6.0.5",
     "entities": "^6.0.0",
     "http-cookie-agent": "^6.0.8",
-    "mysql2": "^3.22.3",
+    "mysql2": "^3.25.0",
     "node-fetch": "^3.3.2",
     "pg": "^8.21.0",
     "tough-cookie": "^5.1.2"
