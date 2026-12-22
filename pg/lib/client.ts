@@ -26,7 +26,6 @@ import {
   AwsPoolConfig,
   AwsWrapperError,
   ConnectionProvider,
-  FailoverSuccessError,
   HostInfo,
   InternalPooledConnectionProvider,
   TransactionIsolationLevel,
@@ -431,10 +430,8 @@ export class AwsPgPoolClient implements PgPoolClient {
       await awsPgPooledConnection.end();
       return res as any;
     } catch (error: any) {
-      if (!(error instanceof FailoverSuccessError)) {
-        // Release pooled connection.
-        await awsPgPooledConnection.end();
-      }
+      // Release the pooled connection, also after a failover. The caller cannot reach this connection to repeat the query.
+      await awsPgPooledConnection.end();
       throw error;
     }
   }

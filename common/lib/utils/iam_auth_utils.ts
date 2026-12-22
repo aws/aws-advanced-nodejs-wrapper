@@ -81,6 +81,9 @@ export class IamAuthUtils {
 }
 
 export class TokenInfo {
+  private static readonly MASK_PREFIX_LENGTH = 10;
+  private static readonly MASK_SUFFIX_LENGTH = 5;
+
   readonly token: string;
   readonly expiration: number;
 
@@ -91,5 +94,15 @@ export class TokenInfo {
 
   isExpired(): boolean {
     return Date.now() > this.expiration;
+  }
+
+  /**
+   * Returns a form of the token that is safe to log: the first 10 and last 5 characters, enough to tell one token from
+   * the next.
+   */
+  static maskToken(token: string): string {
+    return token == null || token.length <= TokenInfo.MASK_PREFIX_LENGTH + TokenInfo.MASK_SUFFIX_LENGTH
+      ? "***"
+      : `${token.slice(0, TokenInfo.MASK_PREFIX_LENGTH)}***${token.slice(-TokenInfo.MASK_SUFFIX_LENGTH)}`;
   }
 }
