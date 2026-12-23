@@ -54,6 +54,11 @@ export class AwsPgInternalPoolClient implements AwsInternalPoolClient {
     client.release(true);
   }
 
+  setPassword(password: any): void {
+    // pg.Pool creates each new client from these options.
+    this.targetPool.options.password = password;
+  }
+
   getIdleCount(): number {
     return this.targetPool.idleCount;
   }
