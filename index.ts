@@ -54,3 +54,4 @@ export type { ErrorSimulator } from "./common/lib/plugins/dev/error_simulator";
 export type { ErrorSimulatorMethodCallback } from "./common/lib/plugins/dev/error_simulator_method_callback";
 export type { ErrorSimulatorConnectCallback } from "./common/lib/plugins/dev/error_simulator_connect_callback";
 export { AwsWrapperLogger } from "./common/logutils";
+export type { AwsWrapperLogHandler } from "./common/logutils";

@@ -39,6 +39,17 @@ Since version 2.0.0, this wrapper also supports connecting with a Connection Poo
 
 To enable logging when using the AWS Advanced NodeJS Wrapper, use the `LOG_LEVEL` environment variable. The log level can be set to one of the following values: `silent`, `error`, `warn`, `notice`, `http`, `timing`, `info`, `verbose`, or `silly`.
 
+To set the log level from code, for example when the application uses `LOG_LEVEL` for its own logger, call `AwsWrapperLogger.setLevel()`. The value replaces the level from `LOG_LEVEL`.
+
+By default the wrapper writes its log lines to the console. To write them with the logger of the application, give a handler to `AwsWrapperLogger.setLogHandler()`. The wrapper calls the handler for each line that passes the log level. Pass `undefined` to write to the console again.
+
+```typescript
+import { AwsWrapperLogger } from "aws-advanced-nodejs-wrapper";
+
+AwsWrapperLogger.setLevel("warn");
+AwsWrapperLogger.setLogHandler((level, message) => appLogger.log(level, message));
+```
+
 ## AWS Advanced NodeJS Wrapper Parameters
 
 These parameters are applicable to any instance of the AWS Advanced NodeJS Wrapper.
