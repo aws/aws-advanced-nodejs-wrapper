@@ -73,7 +73,7 @@ export class AuroraInitialConnectionStrategyPlugin extends AbstractConnectionPlu
 
     if (type === RdsUrlType.RDS_WRITER_CLUSTER) {
       const writerCandidateClient = await this.getVerifiedWriterClient(props, isInitialConnection, connectFunc, hostInfo.host);
-      if (writerCandidateClient === null) {
+      if (!writerCandidateClient) {
         // Can't get writer connection. Continue with a normal workflow.
         logger.debug("Writer cluster endpoint does not resolve to a valid reader instance, skipping the initial connection strategy logic.");
         return connectFunc();
@@ -83,7 +83,7 @@ export class AuroraInitialConnectionStrategyPlugin extends AbstractConnectionPlu
 
     if (type === RdsUrlType.RDS_READER_CLUSTER) {
       const readerCandidateClient = await this.getVerifiedReaderClient(props, isInitialConnection, connectFunc);
-      if (readerCandidateClient === null) {
+      if (!readerCandidateClient) {
         // Can't get a reader connection. Continue with a normal workflow.
         logger.debug("Reader cluster endpoint does not resolve to a valid reader instance, skipping the initial connection strategy logic.");
         return connectFunc();

@@ -299,6 +299,7 @@ const MESSAGES: Record<string, string> = {
   "Failover2.unableToConnect": "Unable to establish a connection to any host during the failover process.",
   "Failover2.errorSelectingReaderHost": "An error occurred while attempting to select a reader host candidate: '%s'.",
   "Failover2.readerCandidateNull": "Reader candidate unable to be selected.",
+  "Failover2.readerCandidateAlreadyTried": "Reader candidate '%s' was already tried in this round, so no untried candidate remains.",
   "Failover2.strictReaderUnknownHostRole": "Unknown host role of reader candidate in strict reader failoverMode.",
   "ClusterTopologyMonitor.timeoutError": "ClusterTopologyMonitor topology update timed out in '%s' ms.",
   "ClusterTopologyMonitor.errorFetchingTopology": "[ClusterTopologyMonitor] Error fetching topology: '%s'.",
