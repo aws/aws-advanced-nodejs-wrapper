@@ -27,7 +27,6 @@ import {
   AwsPoolConfig,
   AwsWrapperError,
   ConnectionProvider,
-  FailoverSuccessError,
   HostInfo,
   InternalPooledConnectionProvider,
   TransactionIsolationLevel,
@@ -650,10 +649,8 @@ export class AwsMySQLPoolClient implements MySQLPoolClient {
       await awsMySQLPooledConnection.end();
       return res;
     } catch (error: any) {
-      if (!(error instanceof FailoverSuccessError)) {
-        // Release pooled connection.
-        await awsMySQLPooledConnection.end();
-      }
+      // Release the pooled connection, also after a failover. The caller cannot reach this connection to repeat the query.
+      await awsMySQLPooledConnection.end();
       throw error;
     }
   }

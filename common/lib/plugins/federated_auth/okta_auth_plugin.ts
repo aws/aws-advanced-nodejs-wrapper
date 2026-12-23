@@ -21,6 +21,6 @@ import { IamAuthUtils } from "../../utils/iam_auth_utils";
 
 export class OktaAuthPlugin extends BaseSamlAuthPlugin {
   constructor(pluginService: PluginService, credentialsProviderFactory: CredentialsProviderFactory, iamAuthUtils: IamAuthUtils = new IamAuthUtils()) {
-    super(pluginService, credentialsProviderFactory, "oktaAuth.fetchToken.count", iamAuthUtils);
+    super(pluginService, credentialsProviderFactory, "oktaAuth.fetchToken.count", "okta", iamAuthUtils);
   }
 }

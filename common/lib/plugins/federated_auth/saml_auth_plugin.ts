@@ -41,6 +41,7 @@ export class BaseSamlAuthPlugin extends AbstractConnectionPlugin {
   protected readonly fetchTokenCounter: TelemetryCounter;
   protected regionUtils: RegionUtils;
   protected readonly tokenCacheInstance: Map<string, TokenInfo>;
+  protected readonly cacheKeyScope: string;
 
   private readonly iamAuthUtils: IamAuthUtils;
 
@@ -52,9 +53,11 @@ export class BaseSamlAuthPlugin extends AbstractConnectionPlugin {
     pluginService: PluginService,
     credentialsProviderFactory: CredentialsProviderFactory,
     telemetryCounterName: string,
+    cacheKeyScope: string,
     iamAuthUtils: IamAuthUtils = new IamAuthUtils()
   ) {
     super();
+    this.cacheKeyScope = cacheKeyScope;
     this.credentialsProviderFactory = credentialsProviderFactory;
     this.pluginService = pluginService;
     this.fetchTokenCounter = this.pluginService.getTelemetryFactory().createCounter(telemetryCounterName);
@@ -100,13 +103,20 @@ export class BaseSamlAuthPlugin extends AbstractConnectionPlugin {
       throw new AwsWrapperError(Messages.get("SamlAuthPlugin.unableToDetermineRegion", WrapperProperties.IAM_REGION.name));
     }
 
-    const cacheKey = this.iamAuthUtils.getCacheKey(port, WrapperProperties.DB_USER.get(props), host.host, region);
+    const cacheKey = this.iamAuthUtils.getCacheKeyWithIdentity(
+      this.cacheKeyScope,
+      port,
+      WrapperProperties.DB_USER.get(props),
+      host.host,
+      region,
+      ...this.getIdentityComponents(props)
+    );
     const tokenInfo = this.tokenCacheInstance.get(cacheKey);
 
     const isCachedToken: boolean = tokenInfo !== undefined && !tokenInfo.isExpired();
 
     if (isCachedToken && tokenInfo) {
-      logger.debug(Messages.get("AuthenticationToken.useCachedToken", tokenInfo.token));
+      logger.debug(Messages.get("AuthenticationToken.useCachedToken", TokenInfo.maskToken(tokenInfo.token)));
       WrapperProperties.PASSWORD.set(props, tokenInfo.token);
     } else {
       await this.updateAuthenticationToken(hostInfo, props, region, cacheKey, host.host, credentialsProvider);
@@ -127,6 +137,23 @@ export class BaseSamlAuthPlugin extends AbstractConnectionPlugin {
         throw new AwsWrapperError(Messages.get("SamlAuthPlugin.unhandledError", e.message));
       }
     }
+  }
+
+  /**
+   * The properties that select the identity the token is generated for. They are read from the properties
+   * rather than from resolved credentials because resolving them repeats the whole identity provider sign-in,
+   * which the cached token exists to avoid. The password is hashed so the key carries no part of it.
+   */
+  protected getIdentityComponents(props: Map<string, any>): (string | number | null | undefined)[] {
+    return [
+      WrapperProperties.IDP_ENDPOINT.get(props),
+      WrapperProperties.IDP_PORT.get(props),
+      WrapperProperties.APP_ID.get(props),
+      WrapperProperties.IDP_USERNAME.get(props),
+      this.iamAuthUtils.identityHash(WrapperProperties.IDP_PASSWORD.get(props)),
+      WrapperProperties.IAM_ROLE_ARN.get(props),
+      WrapperProperties.IAM_IDP_ARN.get(props)
+    ];
   }
 
   public async updateAuthenticationToken(
@@ -155,7 +182,7 @@ export class BaseSamlAuthPlugin extends AbstractConnectionPlugin {
       this.pluginService
     );
 
-    logger.debug(Messages.get("AuthenticationToken.generatedNewToken", token));
+    logger.debug(Messages.get("AuthenticationToken.generatedNewToken", TokenInfo.maskToken(token)));
     WrapperProperties.PASSWORD.set(props, token);
     this.pluginService.updateConfigWithProperties(props);
     this.tokenCacheInstance.set(cacheKey, new TokenInfo(token, tokenExpiry));

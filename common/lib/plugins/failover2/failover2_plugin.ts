@@ -39,13 +39,14 @@ import { HostAvailability } from "../../host_availability/host_availability";
 import { TelemetryTraceLevel } from "../../utils/telemetry/telemetry_trace_level";
 import { HostRole } from "../../host_role";
 import { ReaderFailoverResult } from "../failover/reader_failover_result";
-import { logTopology } from "../../utils/utils";
+import { logTopology, sleep } from "../../utils/utils";
 import { FullServicesContainer } from "../../utils/full_services_container";
 
 export class Failover2Plugin extends AbstractConnectionPlugin {
   private static readonly TELEMETRY_WRITER_FAILOVER = "failover to writer instance";
   private static readonly TELEMETRY_READER_FAILOVER = "failover to reader";
   private static readonly METHOD_END = "end";
+  private static readonly READER_FAILOVER_RETRY_INTERVAL_MS = 100;
   private static readonly SUBSCRIBED_METHODS: Set<string> = new Set(["initHostProvider", "connect", "query"]);
   private readonly _staleDnsHelper: StaleDnsHelper;
   protected readonly properties: Map<string, any>;
@@ -282,12 +283,20 @@ export class Failover2Plugin extends AbstractConnectionPlugin {
     // The roles in the host list may not be accurate, depending on whether the new topology has become available yet.
     const hosts = this.pluginService.getHosts();
     const readerCandidates = hosts.filter((x) => x.role === HostRole.READER);
-    const originalWriter: HostInfo = hosts.find((x) => x.role === HostRole.WRITER);
+    const originalWriter: HostInfo | undefined = hosts.find((x) => x.role === HostRole.WRITER);
     let isOriginalWriterStillWriter: boolean = false;
+    let needDelay: boolean = false;
 
     while (Date.now() < failoverEndTimeMs) {
-      // Try all the original readers.
-      const remainingReaders = readerCandidates;
+      if (needDelay) {
+        // Every candidate failed in the previous round. Without a wait, a round whose attempts fail without any I/O
+        // keeps the event loop busy until the failover times out.
+        await sleep(Math.min(Failover2Plugin.READER_FAILOVER_RETRY_INTERVAL_MS, Math.max(failoverEndTimeMs - Date.now(), 0)));
+      }
+      needDelay = true;
+
+      // Try all the original readers. Copy the list, so that the readers that fail in this round are tried again in the next one.
+      const remainingReaders = [...readerCandidates];
       while (remainingReaders.length > 0 && Date.now() < failoverEndTimeMs) {
         let readerCandidate: HostInfo = null;
         try {
@@ -296,8 +305,10 @@ export class Failover2Plugin extends AbstractConnectionPlugin {
           logger.info(Messages.get("Failover2.errorSelectingReaderHost", error.message));
         }
 
-        if (readerCandidate === null) {
+        if (!readerCandidate) {
+          // No reader can be selected in this round, move on to the original writer.
           logger.info(Messages.get("Failover2.readerCandidateNull"));
+          break;
         } else {
           try {
             const candidateClient: ClientWrapper = await this.createConnectionForHost(readerCandidate);
@@ -328,7 +339,7 @@ export class Failover2Plugin extends AbstractConnectionPlugin {
       }
 
       // Unable to connect to any of the original readers, try to connect to original writer.
-      if (originalWriter === null || Date.now() > failoverEndTimeMs) {
+      if (!originalWriter || Date.now() > failoverEndTimeMs) {
         // No writer found in topology, or we have timed out.
         continue;
       }
