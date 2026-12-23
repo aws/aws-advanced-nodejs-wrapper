@@ -173,6 +173,7 @@ const MESSAGES: Record<string, string> = {
   "AdfsCredentialsProviderFactory.signOnPageUrl": "ADFS SignOn URL: '%s'",
   "Authentication.connectError": "Error occurred while opening a connection: %s",
   "Authentication.invalidPort": "Port number: %s is not valid. Port number should be greater than zero. Falling back to default port.",
+  "Authentication.unresolvedCredentials": "Unable to resolve AWS credentials: %s",
   "AuthenticationToken.tokenExpirationLessThanZero": "Authentication token expiration time must be a non-negative value.",
   "AuthenticationToken.useCachedToken": "Use cached authentication token = '%s'",
   "AuthenticationToken.generatedNewToken": "Generated new authentication token = '%s'",

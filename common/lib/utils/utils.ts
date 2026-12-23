@@ -96,6 +96,9 @@ export function maskProperties(props: Map<string, any>) {
   if (maskedProperties.has(WrapperProperties.PASSWORD.name)) {
     maskedProperties.set(WrapperProperties.PASSWORD.name, "***");
   }
+  if (maskedProperties.has(WrapperProperties.IDP_PASSWORD.name)) {
+    maskedProperties.set(WrapperProperties.IDP_PASSWORD.name, "***");
+  }
   if (maskedProperties.has("ssl")) {
     // Mask SSL configuration to avoid logging long certificates.
     maskedProperties.set("ssl", "***");

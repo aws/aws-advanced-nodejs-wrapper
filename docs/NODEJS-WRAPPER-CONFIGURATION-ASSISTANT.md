@@ -2373,8 +2373,10 @@ parameters, defaults, prefix and compatibility as `efm2` (§5.4). Use
 
 Generates an RDS IAM authentication token for the database user and
 connects with it as the password. Tokens are cached until
-`iamTokenExpiration` passes. On a login error with a cached token, the
-plugin generates a new token once and retries.
+`iamTokenExpiration` passes, per region, host, port, database user and the
+AWS credentials the token was signed with, so a connection that signs with
+different credentials generates its own token. On a login error with a cached
+token, the plugin generates a new token once and retries.
 
 - **npm packages:** `@aws-sdk/rds-signer`, `@aws-sdk/credential-providers`
   and `@smithy/types`. Add `@aws-sdk/client-rds` when the host is a
@@ -2510,7 +2512,11 @@ Points to state:
 - MySQL needs `ssl` for the same reason as `iam` (§5.6).
 - Global Database endpoints need `rds:DescribeGlobalClusters` in the
   role's policy.
-- `federatedAuth` and `okta` share one token cache.
+- `federatedAuth` and `okta` share one token cache. Each entry names the plugin
+  it belongs to and the identity it was generated for (`idpEndpoint`, `idpPort`,
+  `appId`, `idpUsername`, a hash of `idpPassword`, `iamRoleArn`, `iamIdpArn`),
+  so a cached token is only reused by a connection that resolves to the same
+  identity.
 
 ### 5.9 `okta`: Okta federated authentication
 
