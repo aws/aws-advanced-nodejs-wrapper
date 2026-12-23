@@ -264,7 +264,7 @@ export class BlueGreenStatusMonitor {
         const startIp = this.startIpAddressesByHostMap.get(host);
         const currentIp = this.currentIpAddressesByHostMap.get(host);
 
-        return startIp !== null && !currentIp;
+        return startIp != null && !currentIp;
       });
 
     if (!this.collectedTopology) {

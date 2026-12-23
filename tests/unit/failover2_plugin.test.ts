@@ -180,6 +180,104 @@ describe("reader failover handler", () => {
     verify(mockPluginService.connect(anything(), anything(), anything())).never();
   });
 
+  it("test failover reader - picks up a reader that only appears in a later round", async () => {
+    const readerA = builder.withHost("readerA").withRole(HostRole.READER).build();
+    const readerB = builder.withHost("readerB").withRole(HostRole.READER).build();
+    properties.set(WrapperProperties.FAILOVER_TIMEOUT_MS.name, 2000);
+
+    when(mockPluginService.getHosts()).thenReturn([readerA], [readerB]);
+    when(mockPluginService.forceMonitoringRefresh(false, anything())).thenResolve(true);
+    when(mockPluginService.getHostInfoByStrategy(HostRole.READER, anything(), anything())).thenCall(
+      (role: HostRole, strategy: string, hosts: HostInfo[]) => hosts[0]
+    );
+    when(mockPluginService.connect(readerA, anything(), anything())).thenReject(new AwsWrapperError("connection refused"));
+    when(mockPluginService.connect(readerB, anything(), anything())).thenResolve(mockClientWrapper);
+    when(mockPluginService.getHostRole(mockClientWrapper)).thenResolve(HostRole.READER);
+    when(mockPluginService.getHostInfoBuilder()).thenReturn(builder);
+
+    initializePlugin(instance(mockPluginService));
+
+    await plugin.failoverReader();
+
+    verify(mockPluginService.connect(readerB, anything(), anything())).once();
+    verify(mockPluginService.setCurrentClient(mockClientWrapper, anything())).once();
+  });
+
+  it("test failover reader - aborts a candidate whose role query fails", async () => {
+    const readerA = builder.withHost("readerA").withRole(HostRole.READER).build();
+    properties.set(WrapperProperties.FAILOVER_TIMEOUT_MS.name, 300);
+
+    when(mockPluginService.getHosts()).thenReturn([readerA]);
+    when(mockPluginService.forceMonitoringRefresh(false, anything())).thenResolve(true);
+    when(mockPluginService.getHostInfoByStrategy(HostRole.READER, anything(), anything())).thenCall(
+      (role: HostRole, strategy: string, hosts: HostInfo[]) => hosts[0]
+    );
+    when(mockPluginService.connect(anything(), anything(), anything())).thenResolve(mockClientWrapper);
+    when(mockPluginService.getHostRole(mockClientWrapper)).thenReject(new AwsWrapperError("role query failed"));
+
+    initializePlugin(instance(mockPluginService));
+
+    await expect(plugin.failoverReader()).rejects.toThrow(FailoverFailedError);
+
+    verify(mockPluginService.abortTargetClient(mockClientWrapper)).atLeast(1);
+  });
+
+  it("test failover reader - tries every reader when the selector returns a host object not held in the list", async () => {
+    const readerA = builder.withHost("readerA").withRole(HostRole.READER).build();
+    const readerB = builder.withHost("readerB").withRole(HostRole.READER).build();
+    const readerC = builder.withHost("readerC").withRole(HostRole.READER).build();
+    const attemptedHosts: string[] = [];
+    properties.set(WrapperProperties.FAILOVER_TIMEOUT_MS.name, 300);
+
+    when(mockPluginService.getHosts()).thenReturn([readerA, readerB, readerC]);
+    when(mockPluginService.forceMonitoringRefresh(false, anything())).thenResolve(true);
+    when(mockPluginService.getHostInfoByStrategy(HostRole.READER, anything(), anything())).thenCall(
+      (role: HostRole, strategy: string, hosts: HostInfo[]) => builder.withHost(hosts[0].host).withRole(HostRole.READER).build()
+    );
+    when(mockPluginService.connect(anything(), anything(), anything())).thenCall((host: HostInfo) => {
+      attemptedHosts.push(host.host);
+      return Promise.reject(new AwsWrapperError("connection refused"));
+    });
+
+    initializePlugin(instance(mockPluginService));
+
+    await expect(plugin.failoverReader()).rejects.toThrow(FailoverFailedError);
+
+    expect(new Set(attemptedHosts)).toEqual(new Set(["readerA", "readerB", "readerC"]));
+  });
+
+  it("test failover reader - tries the original writer once per round", async () => {
+    const readerA = builder.withHost("readerA").withRole(HostRole.READER).build();
+    const writer = builder.withHost("writer").withRole(HostRole.WRITER).build();
+    properties.set(WrapperProperties.FAILOVER_TIMEOUT_MS.name, 300);
+
+    when(mockPluginService.getHosts()).thenReturn([readerA, writer]);
+    when(mockPluginService.forceMonitoringRefresh(false, anything())).thenResolve(true);
+    when(mockPluginService.getHostInfoByStrategy(HostRole.READER, anything(), anything())).thenCall(
+      (role: HostRole, strategy: string, hosts: HostInfo[]) => hosts[0]
+    );
+    when(mockPluginService.connect(anything(), anything(), anything())).thenReject(new AwsWrapperError("connection refused"));
+
+    initializePlugin(instance(mockPluginService));
+
+    await expect(plugin.failoverReader()).rejects.toThrow(FailoverFailedError);
+
+    verify(mockPluginService.connect(writer, anything(), anything())).atLeast(1);
+  });
+
+  it("test failover reader - never attempts a connection when topology holds no writer", async () => {
+    properties.set(WrapperProperties.FAILOVER_TIMEOUT_MS.name, 300);
+
+    when(mockPluginService.getHosts()).thenReturn([]);
+    when(mockPluginService.forceMonitoringRefresh(false, anything())).thenResolve(true);
+
+    initializePlugin(instance(mockPluginService));
+
+    await expect(plugin.failoverReader()).rejects.toThrow(FailoverFailedError);
+
+    verify(mockPluginService.connect(anything(), anything(), anything())).never();
+  });
+
   it("test failover reader - connection throws error", async () => {
     const hostInfo = builder.withHost("hostA").build();
     const hosts = [hostInfo];
