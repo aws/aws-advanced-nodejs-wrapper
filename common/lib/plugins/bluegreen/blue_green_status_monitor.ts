@@ -125,15 +125,22 @@ export class BlueGreenStatusMonitor {
     this.runMonitoringLoop();
   }
 
+  /**
+   * Reads the switchover phase and publishes it without waiting for the topology refresh and DNS lookups, which can take
+   * seconds while the database is switching over. Their results go out with the next status. The exception is a monitor
+   * without a starting topology: it waits, because publishing an active phase stops the collection of starting data.
+   */
   protected async runMonitoringLoop(): Promise<void> {
+    let collecting: Promise<void> | null = null;
     try {
       while (!this.stop) {
         const oldPhase: BlueGreenPhase | null = this.currentPhase;
         await this.openConnection();
         await this.collectStatus();
-        await this.collectTopology();
-        await this.collectHostIpAddresses();
-        this.updateIpAddressFlags();
+        collecting ??= this.collectHostData().finally(() => (collecting = null));
+        if (this.startTopology.length === 0) {
+          await collecting;
+        }
 
         if (this.currentPhase !== null && (oldPhase === null || oldPhase !== this.currentPhase)) {
           logger.debug(Messages.get("Bgd.statusChanged", this.role.name, this.currentPhase.name));
@@ -171,6 +178,20 @@ export class BlueGreenStatusMonitor {
     } finally {
       await this.closeConnection();
       logger.debug(Messages.get("Bgd.monitoringCompleted", this.role.name));
+    }
+  }
+
+  /**
+   * Refreshes the topology, the IP addresses and the flags derived from them. Never rejects, since the monitoring loop
+   * does not always wait for it.
+   */
+  protected async collectHostData(): Promise<void> {
+    try {
+      await this.collectTopology();
+      await this.collectHostIpAddresses();
+      this.updateIpAddressFlags();
+    } catch (e: any) {
+      logger.debug(Messages.get("Bgd.unhandledError", this.role.name, e?.message ?? String(e)));
     }
   }
 
@@ -217,18 +238,11 @@ export class BlueGreenStatusMonitor {
   }
 
   protected async collectHostIpAddresses(): Promise<void> {
-    this.currentIpAddressesByHostMap.clear();
-
-    if (this.hostNames === null) {
-      return;
+    const ipAddressesByHost: Map<string, string> = new Map();
+    for (const host of this.hostNames ?? []) {
+      ipAddressesByHost.set(host, await this.getIpAddress(host));
     }
-
-    for (const host of this.hostNames) {
-      if (this.currentIpAddressesByHostMap.has(host)) {
-        continue;
-      }
-      this.currentIpAddressesByHostMap.set(host, await this.getIpAddress(host));
-    }
+    this.currentIpAddressesByHostMap = ipAddressesByHost;
     if (this.collectedIpAddresses) {
       this.startIpAddressesByHostMap = new Map([...this.currentIpAddressesByHostMap]);
     }

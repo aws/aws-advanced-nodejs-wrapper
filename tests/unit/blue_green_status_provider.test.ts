@@ -14,9 +14,16 @@
   limitations under the License.
 */
 
+import { HostInfoBuilder } from "../../common/lib";
 import { isBlueGreenDialect } from "../../common/lib/database_dialect/blue_green_dialect";
+import { SimpleHostAvailabilityStrategy } from "../../common/lib/host_availability/simple_host_availability_strategy";
+import { BlueGreenRole } from "../../common/lib/plugins/bluegreen/blue_green_role";
 import { BlueGreenStatusProvider } from "../../common/lib/plugins/bluegreen/blue_green_status_provider";
+import { ConnectRouting } from "../../common/lib/plugins/bluegreen/routing/connect_routing";
+import { SuspendConnectRouting } from "../../common/lib/plugins/bluegreen/routing/suspend_connect_routing";
 import { FullServicesContainer } from "../../common/lib/utils/full_services_container";
+import { getTimeInNanos } from "../../common/lib/utils/utils";
+import { WrapperProperties } from "../../common/lib/wrapper_property";
 
 const unsupportedDialect = { getDialectName: () => "UnsupportedDialect" };
 const blueGreenDialect = {
@@ -59,5 +66,28 @@ describe("blue/green dialect check", () => {
   it("starts monitoring on a Blue/Green dialect", () => {
     new RecordingStatusProvider(containerWith(blueGreenDialect), new Map(), "bgd");
     expect(RecordingStatusProvider.monitoringStarted).toBe(true);
+  });
+});
+
+describe("blue/green status provider settings", () => {
+  const provider: any = new RecordingStatusProvider(containerWith(blueGreenDialect), new Map(), "bgd");
+
+  it("marks monitoring connections to skip routing without passing the marker to the driver", () => {
+    const props = provider.getMonitoringProperties();
+    const key = BlueGreenStatusProvider.SKIP_ROUTING_PROPERTY;
+
+    expect(props.get(key)).toBe(true);
+    expect(WrapperProperties.removeWrapperProperties(props).has(key)).toBe(false);
+  });
+
+  it("holds new connections to blue while the switchover is in progress", () => {
+    const blueHost = new HostInfoBuilder({ hostAvailabilityStrategy: new SimpleHostAvailabilityStrategy() }).withHost("blue").build();
+    provider.postStatusEndTimeNano = getTimeInNanos() + 60_000_000_000n;
+    provider.roleByHost.set("blue", BlueGreenRole.SOURCE);
+    provider.correspondingHosts.set("blue", [blueHost, null]);
+
+    const routing = provider.getStatusOfInProgress().connectRouting.find((r: ConnectRouting) => r.isMatch(blueHost, BlueGreenRole.SOURCE));
+
+    expect(routing).toBeInstanceOf(SuspendConnectRouting);
   });
 });

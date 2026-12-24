@@ -40,6 +40,7 @@ import { ConnectionPlugin } from "./connection_plugin";
 import { FullServicesContainer } from "./utils/full_services_container";
 import { HostListProviderService } from "./host_list_provider_service";
 import { StorageService } from "./utils/storage/storage_service";
+import { StatusCacheItem } from "./utils/status_cache_item";
 import { CoreServicesContainer } from "./utils/core_services_container";
 import type { TrackedConnection } from "./plugins/connection_tracker/tracked_connection_list";
 
@@ -507,7 +508,10 @@ export class PartialPluginService implements PluginService, HostListProviderServ
   getStatus<T>(clazz: any, clusterBound: boolean): T;
   getStatus<T>(clazz: any, key: string): T;
   getStatus<T>(clazz: any, clusterBoundOrKey: boolean | string): T {
-    throw new AwsWrapperError(Messages.get("PartialPluginService.unexpectedMethodCall", "getStatus"));
+    if (typeof clusterBoundOrKey !== "string") {
+      throw new AwsWrapperError(Messages.get("PartialPluginService.unexpectedMethodCall", "getStatus"));
+    }
+    return (this.storageService.get(StatusCacheItem, StatusCacheItem.getKey(clazz, clusterBoundOrKey))?.status as T) ?? null;
   }
 
   isPluginInUse(plugin: any): boolean {

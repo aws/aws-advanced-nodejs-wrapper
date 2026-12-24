@@ -20,4 +20,9 @@ export class StatusCacheItem<T> {
   constructor(status: T) {
     this.status = status;
   }
+
+  /** Returns the storage key for a status, so every plugin service reads and writes the same entry. */
+  static getKey(clazz: any, key: string | null): string {
+    return `${!key ? "" : key.trim().toLowerCase()}::${clazz.toString()}`;
+  }
 }

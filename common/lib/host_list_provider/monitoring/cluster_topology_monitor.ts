@@ -117,6 +117,7 @@ export class ClusterTopologyMonitorImpl extends AbstractMonitor implements Clust
 
   // Signals to other methods that asynchronous tasks have completed/should be completed.
   private requestToUpdateTopology: boolean = false;
+  private readonly topologyWaiters: Set<() => void> = new Set();
   private submittedHosts: Map<string, Promise<void>> = new Map();
   private stableTopologiesStartNs: bigint;
 
@@ -251,13 +252,26 @@ export class ClusterTopologyMonitorImpl extends AbstractMonitor implements Clust
     let latestHosts: HostInfo[];
 
     while ((latestHosts = this.getStoredHosts()) === currentHosts && Date.now() < endTime) {
-      await sleep(1000);
+      await this.waitForTopologyUpdate(Math.min(1000, endTime - Date.now()));
     }
 
     if (Date.now() >= endTime) {
       throw new AwsTimeoutError(Messages.get("ClusterTopologyMonitor.timeoutError", timeoutMs.toString()));
     }
     return latestHosts;
+  }
+
+  /** Resolves when a new topology is stored, or after the timeout. */
+  private waitForTopologyUpdate(timeoutMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      const wake = () => {
+        clearTimeout(timer);
+        this.topologyWaiters.delete(wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, timeoutMs);
+      this.topologyWaiters.add(wake);
+    });
   }
 
   async fetchTopologyAndUpdateCache(client: ClientWrapper): Promise<HostInfo[] | null> {
@@ -349,6 +363,7 @@ export class ClusterTopologyMonitorImpl extends AbstractMonitor implements Clust
   updateTopologyCache(hosts: HostInfo[]): void {
     this.storageService.set(this.clusterId, new Topology(hosts));
     this.requestToUpdateTopology = false;
+    this.topologyWaiters.forEach((wake) => wake());
   }
 
   protected clearTopologyCache(): void {

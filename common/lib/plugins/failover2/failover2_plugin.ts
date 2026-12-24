@@ -16,7 +16,9 @@
 
 import { AbstractConnectionPlugin } from "../../abstract_connection_plugin";
 import { PluginService } from "../../plugin_service";
+import { ClientUtils } from "../../utils/client_utils";
 import { RdsUtils } from "../../utils/rds_utils";
+import { SubscribedMethodHelper } from "../../utils/subscribed_method_helper";
 import { FailoverMode, failoverModeFromValue } from "../failover/failover_mode";
 import { StaleDnsHelper } from "../stale_dns/stale_dns_helper";
 import { TelemetryCounter } from "../../utils/telemetry/telemetry_counter";
@@ -47,7 +49,7 @@ export class Failover2Plugin extends AbstractConnectionPlugin {
   private static readonly TELEMETRY_READER_FAILOVER = "failover to reader";
   private static readonly METHOD_END = "end";
   private static readonly READER_FAILOVER_RETRY_INTERVAL_MS = 100;
-  private static readonly SUBSCRIBED_METHODS: Set<string> = new Set(["initHostProvider", "connect", "query"]);
+  private static readonly SUBSCRIBED_METHODS: Set<string> = new Set(["initHostProvider", ...SubscribedMethodHelper.NETWORK_BOUND_METHODS]);
   private readonly _staleDnsHelper: StaleDnsHelper;
   protected readonly properties: Map<string, any>;
   private readonly servicesContainer: FullServicesContainer;
@@ -513,7 +515,7 @@ export class Failover2Plugin extends AbstractConnectionPlugin {
     if (this.pluginService.isInTransaction()) {
       this._isInTransaction = this.pluginService.isInTransaction();
       try {
-        await client.rollback();
+        await ClientUtils.queryWithTimeout(client.targetClient.rollback(), this.properties);
       } catch (error) {
         // Do nothing.
       }

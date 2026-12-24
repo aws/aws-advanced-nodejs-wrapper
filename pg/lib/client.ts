@@ -257,7 +257,11 @@ class BaseAwsPgClient extends AwsClient implements PgClient {
           }
           const sql = typeof queryTextOrConfig === "string" ? queryTextOrConfig : queryTextOrConfig.text;
           await this.pluginService.updateState(sql);
-          return values !== undefined ? this.targetClient.query(queryTextOrConfig, values) : this.targetClient.query(queryTextOrConfig);
+          const result = await (values !== undefined
+            ? this.targetClient.query(queryTextOrConfig, values)
+            : this.targetClient.query(queryTextOrConfig));
+          this.pluginService.updateInTransaction(sql);
+          return result;
         },
         [queryTextOrConfig, values]
       );

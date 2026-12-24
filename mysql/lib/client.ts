@@ -261,10 +261,9 @@ class BaseAwsMySQLClient extends AwsClient implements MySQLClient {
       "commit",
       async () => {
         if (this.targetClient) {
+          await this.targetClient.client.commit();
           this.pluginService.updateInTransaction("COMMIT");
-          return await this.targetClient.client.commit();
         }
-        return null;
       },
       null
     );
@@ -377,6 +376,11 @@ class BaseAwsMySQLClient extends AwsClient implements MySQLClient {
     );
   }
 
+  /**
+   * Prepares a statement whose `execute` runs through the plugins. After the client moves to another connection, the
+   * statement still belongs to the old one, so its `execute` then goes straight to the driver. Otherwise an error on the
+   * old connection would make the plugins act on the new one.
+   */
   async prepare(sql: string): Promise<Prepare> {
     return await this.pluginManager.execute(
       this.pluginService.getCurrentHostInfo(),
@@ -384,7 +388,20 @@ class BaseAwsMySQLClient extends AwsClient implements MySQLClient {
       "prepare",
       async () => {
         if (this.targetClient) {
-          return await this.targetClient.client.prepare(sql);
+          const preparedOn = this.targetClient;
+          const statement = await preparedOn.client.prepare(sql);
+          const driverExecute = statement.execute.bind(statement);
+          statement.execute = (parameters: any) =>
+            this.targetClient === preparedOn
+              ? this.pluginManager.execute(
+                  this.pluginService.getCurrentHostInfo(),
+                  this.properties,
+                  "execute",
+                  () => driverExecute(parameters),
+                  parameters
+                )
+              : driverExecute(parameters);
+          return statement;
         }
         return null;
       },
@@ -534,8 +551,10 @@ class BaseAwsMySQLClient extends AwsClient implements MySQLClient {
           }
 
           // Handle parameterized queries
-          await this.updateState(this.targetClient.client, options, values);
-          return await ClientUtils.queryWithTimeout(this.targetClient.client?.query(options, values), this.properties);
+          const sql = await this.updateState(this.targetClient.client, options, values);
+          const result = await ClientUtils.queryWithTimeout(this.targetClient.client?.query(options, values), this.properties);
+          this.pluginService.updateInTransaction(sql);
+          return result;
         },
         [options, values]
       );
@@ -563,15 +582,17 @@ class BaseAwsMySQLClient extends AwsClient implements MySQLClient {
           }
 
           // Handle parameterized queries
-          await this.updateState(this.targetClient.client, options, values);
-          return await ClientUtils.queryWithTimeout(this.targetClient.client.execute(options, values), this.properties);
+          const sql = await this.updateState(this.targetClient.client, options, values);
+          const result = await ClientUtils.queryWithTimeout(this.targetClient.client.execute(options, values), this.properties);
+          this.pluginService.updateInTransaction(sql);
+          return result;
         },
         [options, values]
       );
     });
   }
 
-  private async updateState(client: any, options: string | QueryOptions, values?: any): Promise<any> {
+  private async updateState(client: any, options: string | QueryOptions, values?: any): Promise<string> {
     let sql: string;
     if (typeof options === "string") {
       sql = client.format(options, values);
@@ -579,6 +600,7 @@ class BaseAwsMySQLClient extends AwsClient implements MySQLClient {
       sql = client.format(options.sql, options.values);
     }
     await this.pluginService.updateState(sql);
+    return sql;
   }
 }
 

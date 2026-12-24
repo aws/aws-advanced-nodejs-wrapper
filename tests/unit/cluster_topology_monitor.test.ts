@@ -15,6 +15,8 @@
 */
 
 import { anything, instance, mock, when, verify } from "ts-mockito";
+import { AwsTimeoutError } from "../../common/lib";
+import { Topology } from "../../common/lib/host_list_provider/topology";
 import { HostInfo } from "../../common/lib/host_info";
 import { HostInfoBuilder } from "../../common/lib/host_info_builder";
 import { HostRole } from "../../common/lib/host_role";
@@ -105,6 +107,25 @@ describe("ClusterTopologyMonitorImpl - connection handler integration", () => {
       30_000_000_000,
       5_000_000_000
     );
+  });
+
+  describe("waitTillTopologyGetsUpdated", () => {
+    it("wakes up as soon as a new topology is stored", async () => {
+      let stored = new Topology([writerHost]);
+      when(mockStorageService.get(anything(), anything())).thenCall(() => stored);
+      when(mockStorageService.set(anything(), anything())).thenCall((key, topology) => (stored = topology));
+
+      const start = Date.now();
+      const result = monitor.waitTillTopologyGetsUpdated(5000);
+      setTimeout(() => monitor.updateTopologyCache(allHosts), 50);
+
+      expect(await result).toBe(allHosts);
+      expect(Date.now() - start).toBeLessThan(500);
+    });
+
+    it("times out when no new topology arrives", async () => {
+      await expect(monitor.waitTillTopologyGetsUpdated(100)).rejects.toThrow(AwsTimeoutError);
+    });
   });
 
   describe("getConnectionHandler (lazy)", () => {

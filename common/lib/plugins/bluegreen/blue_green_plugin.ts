@@ -28,18 +28,14 @@ import { BlueGreenRole } from "./blue_green_role";
 import { ExecuteRouting, RoutingResultHolder } from "./routing/execute_routing";
 import { CanReleaseResources } from "../../can_release_resources";
 import { FullServicesContainer } from "../../utils/full_services_container";
+import { SubscribedMethodHelper } from "../../utils/subscribed_method_helper";
 
 export interface BlueGreenProviderSupplier {
   create(servicesContainer: FullServicesContainer, props: Map<string, any>, bgdId: string): BlueGreenStatusProvider;
 }
 
 export class BlueGreenPlugin extends AbstractConnectionPlugin implements CanReleaseResources {
-  private static readonly SUBSCRIBED_METHODS: Set<string> = new Set([
-    // We should NOT subscribe to "forceConnect" pipeline since it's used by
-    // BG monitoring, and we don't want to intercept/block those monitoring connections.
-    "connect",
-    "query"
-  ]);
+  private static readonly SUBSCRIBED_METHODS: Set<string> = new Set(SubscribedMethodHelper.NETWORK_BOUND_METHODS);
 
   private static readonly CLOSED_METHOD_NAMES: Set<string> = new Set(["end", "abort"]);
   protected readonly pluginService: PluginService;
@@ -76,11 +72,37 @@ export class BlueGreenPlugin extends AbstractConnectionPlugin implements CanRele
     return BlueGreenPlugin.SUBSCRIBED_METHODS;
   }
 
-  async connect(
+  connect(
     hostInfo: HostInfo,
     props: Map<string, any>,
     isInitialConnection: boolean,
     connectFunc: () => Promise<ClientWrapper>
+  ): Promise<ClientWrapper> {
+    return this.connectInternal(hostInfo, props, isInitialConnection, connectFunc, false);
+  }
+
+  /**
+   * Routes connections opened by failover and by the monitors. These never start the status provider, which needs the
+   * dialect of the user's own connection.
+   */
+  forceConnect(
+    hostInfo: HostInfo,
+    props: Map<string, any>,
+    isInitialConnection: boolean,
+    forceConnectFunc: () => Promise<ClientWrapper>
+  ): Promise<ClientWrapper> {
+    if (props.has(BlueGreenStatusProvider.SKIP_ROUTING_PROPERTY)) {
+      return forceConnectFunc();
+    }
+    return this.connectInternal(hostInfo, props, false, forceConnectFunc, true);
+  }
+
+  private async connectInternal(
+    hostInfo: HostInfo,
+    props: Map<string, any>,
+    isInitialConnection: boolean,
+    connectFunc: () => Promise<ClientWrapper>,
+    useForceConnect: boolean
   ): Promise<ClientWrapper> {
     this.resetRoutingTimeNano();
 
@@ -113,7 +135,7 @@ export class BlueGreenPlugin extends AbstractConnectionPlugin implements CanRele
 
       this.startTimeNano = getTimeInNanos();
       while (routing && !client) {
-        client = await routing.apply(this, hostInfo, props, isInitialConnection, connectFunc, this.pluginService);
+        client = await routing.apply(this, hostInfo, props, isInitialConnection, connectFunc, this.pluginService, useForceConnect);
         if (client) {
           break;
         }
