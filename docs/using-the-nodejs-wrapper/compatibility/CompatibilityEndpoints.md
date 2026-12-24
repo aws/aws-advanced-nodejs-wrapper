@@ -149,4 +149,4 @@ There are many different URL types (endpoints) that can be used with the AWS Adv
 
 [^data-group-region]: The wrapper parses the AWS region from a data group endpoint host name, so `iam`, `federatedAuth` and `okta` need no `iamRegion`.
 
-[^cluster-group-iam]: IAM database authentication is not available yet at the routing endpoint, so `iam`, `federatedAuth` and `okta` cannot sign in through it. `secretsManager` works, because router users sign in with a password. To use IAM database authentication, connect directly to a member cluster. See [IAM and API permissions](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/databaseclustergroups-iam.html).
+[^cluster-group-iam]: IAM database authentication is not available yet at the DB cluster group routing endpoint, so `iam`, `federatedAuth` and `okta` cannot sign in through it. `secretsManager` works, because router users sign in with a password. To use IAM database authentication, connect directly to a member cluster. See [IAM and API permissions](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/databaseclustergroups-iam.html).

@@ -28,7 +28,7 @@ const client = new AwsPgClient({
 
 The plugin applies the same lifetime to every connection and adds no jitter, so connections opened together expire together.
 When connections open together, such as at application start, prefer a pool maximum lifetime with jitter, or stagger the connections, because the routing layer can reject bursts of new connections.
-Topology-based plugins such as failover and read/write splitting are not compatible with the routing endpoint. See [Database URL types compatibility](../compatibility/CompatibilityEndpoints.md).
+Topology-based plugins such as failover and read/write splitting are not compatible with the DB cluster group routing endpoint. See [Database URL types compatibility](../compatibility/CompatibilityEndpoints.md).
 
 ## Enabling the Connection Lifetime Plugin
 

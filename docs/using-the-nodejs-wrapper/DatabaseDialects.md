@@ -32,7 +32,7 @@ Dialect codes specify what kind of database any connections will be made to.
 | `CUSTOM`                        | `custom`                        | See [custom dialects](#custom-dialects). This code is not required when using custom dialects.                                                                       |
 
 > [!NOTE]
-> A DB cluster group routing endpoint (`.rw-` or `.ro-` under `.db-cluster-group.`) forwards each statement to a member cluster, so anything the wrapper asks the server describes that member rather than the router. The wrapper selects `aurora-db-cluster-group-pg` or `aurora-db-cluster-group-mysql` from the host name and does not refine it, and the host list stays the routing endpoint. See [Database URL types compatibility](./compatibility/CompatibilityEndpoints.md) for the plugins that work at that endpoint.
+> A DB cluster group routing endpoint (`.rw-` or `.ro-` under `.db-cluster-group.`) forwards each statement to a member cluster, so anything the wrapper asks the server describes that member rather than the router. The wrapper selects `aurora-db-cluster-group-pg` or `aurora-db-cluster-group-mysql` from the host name and runs no check queries after connecting, and the host list stays the routing endpoint. See [Database URL types compatibility](./compatibility/CompatibilityEndpoints.md) for the plugins that work at that endpoint.
 
 ## Custom Dialects
 
