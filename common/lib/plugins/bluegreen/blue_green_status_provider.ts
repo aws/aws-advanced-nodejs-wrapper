@@ -53,6 +53,7 @@ export class BlueGreenStatusProvider {
   protected lastContextHash: bigint = 0n;
   protected interimStatusHashes: bigint[] = [0n, 0n];
   protected interimStatuses: BlueGreenInterimStatus[] = [null, null];
+  private lastKnownPhases: BlueGreenPhase[] = [];
   protected hostIpAddresses: Map<string, string> = new Map();
 
   // The second element is null when no corresponding host is found.
@@ -196,27 +197,28 @@ export class BlueGreenStatusProvider {
   }
 
   protected updatePhase(role: BlueGreenRole, interimStatus: BlueGreenInterimStatus): void {
-    const status: BlueGreenInterimStatus = this.interimStatuses[role.value];
-    const latestInterimPhase: BlueGreenPhase = !status ? BlueGreenPhase.NOT_CREATED : status.blueGreenPhase;
-
-    if (latestInterimPhase && interimStatus.blueGreenPhase && interimStatus.blueGreenPhase.phase < latestInterimPhase.phase) {
-      this.rollback = true;
-      logger.debug(Messages.get("Bgd.rollback", this.bgdId));
+    const phase = interimStatus.blueGreenPhase;
+    // An unreadable status table can report NOT_CREATED. Keep the last known phase for this role across the gap.
+    if (!phase || phase === BlueGreenPhase.NOT_CREATED) {
+      return;
     }
 
-    if (!interimStatus.blueGreenPhase) {
-      return;
+    const previousPhase = this.lastKnownPhases[role.value];
+    this.lastKnownPhases[role.value] = phase;
+    if (previousPhase && phase.phase < previousPhase.phase) {
+      this.rollback = true;
+      logger.debug(Messages.get("Bgd.rollback", this.bgdId));
     }
 
     // Do not allow status moves backward (unless it's rollback).
     // That could be caused by updating blue/green hosts delays.
     if (!this.rollback) {
-      if (interimStatus.blueGreenPhase.phase >= this.latestStatusPhase.phase) {
-        this.latestStatusPhase = interimStatus.blueGreenPhase;
+      if (phase.phase >= this.latestStatusPhase.phase) {
+        this.latestStatusPhase = phase;
       }
     } else {
-      if (interimStatus.blueGreenPhase.phase < this.latestStatusPhase.phase) {
-        this.latestStatusPhase = interimStatus.blueGreenPhase;
+      if (phase.phase < this.latestStatusPhase.phase) {
+        this.latestStatusPhase = phase;
       }
     }
   }
@@ -842,6 +844,7 @@ export class BlueGreenStatusProvider {
       this.postStatusEndTimeNano = 0n;
       this.lastContextHash = 0n;
       this.interimStatuses = [null, null];
+      this.lastKnownPhases = [];
       this.interimStatusHashes = [0n, 0n];
       this.hostIpAddresses.clear();
       this.correspondingHosts.clear();

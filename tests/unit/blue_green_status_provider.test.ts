@@ -15,6 +15,9 @@
 */
 
 import { isBlueGreenDialect } from "../../common/lib/database_dialect/blue_green_dialect";
+import { BlueGreenInterimStatus } from "../../common/lib/plugins/bluegreen/blue_green_interim_status";
+import { BlueGreenPhase } from "../../common/lib/plugins/bluegreen/blue_green_phase";
+import { BlueGreenRole } from "../../common/lib/plugins/bluegreen/blue_green_role";
 import { BlueGreenStatusProvider } from "../../common/lib/plugins/bluegreen/blue_green_status_provider";
 import { FullServicesContainer } from "../../common/lib/utils/full_services_container";
 
@@ -31,11 +34,44 @@ class RecordingStatusProvider extends BlueGreenStatusProvider {
   protected initMonitoring(): void {
     RecordingStatusProvider.monitoringStarted = true;
   }
+
+  reportPhase(blueGreenPhase: BlueGreenPhase, role = BlueGreenRole.TARGET): BlueGreenPhase {
+    const status = { blueGreenPhase } as BlueGreenInterimStatus;
+    this.updatePhase(role, status);
+    this.interimStatuses[role.value] = status;
+    return this.latestStatusPhase;
+  }
 }
 
 function containerWith(dialect: any): FullServicesContainer {
   return { pluginService: { getDialect: () => dialect }, storageService: {} } as unknown as FullServicesContainer;
 }
+
+describe("blue/green status transitions", () => {
+  it("keeps the deployment phase while the target status is unreadable", () => {
+    const provider = new RecordingStatusProvider(containerWith(blueGreenDialect), new Map(), "bgd");
+    provider.reportPhase(BlueGreenPhase.CREATED);
+    expect(provider.reportPhase(BlueGreenPhase.NOT_CREATED)).toBe(BlueGreenPhase.CREATED);
+    expect(provider.reportPhase(BlueGreenPhase.CREATED)).toBe(BlueGreenPhase.CREATED);
+    expect(provider.reportPhase(BlueGreenPhase.PREPARATION)).toBe(BlueGreenPhase.PREPARATION);
+  });
+
+  it("detects a rollback across a gap using the last readable phase for the same role", () => {
+    const provider = new RecordingStatusProvider(containerWith(blueGreenDialect), new Map(), "bgd");
+    provider.reportPhase(BlueGreenPhase.IN_PROGRESS);
+    provider.reportPhase(BlueGreenPhase.NOT_CREATED);
+    expect(provider.reportPhase(BlueGreenPhase.CREATED, BlueGreenRole.SOURCE)).toBe(BlueGreenPhase.IN_PROGRESS);
+    expect(provider.reportPhase(BlueGreenPhase.CREATED)).toBe(BlueGreenPhase.CREATED);
+  });
+
+  it("still follows a rollback when the target reports an earlier deployment phase", () => {
+    const provider = new RecordingStatusProvider(containerWith(blueGreenDialect), new Map(), "bgd");
+    provider.reportPhase(BlueGreenPhase.IN_PROGRESS);
+    expect(provider.reportPhase(BlueGreenPhase.PREPARATION)).toBe(BlueGreenPhase.PREPARATION);
+    expect(provider.reportPhase(BlueGreenPhase.NOT_CREATED)).toBe(BlueGreenPhase.PREPARATION);
+    expect(provider.reportPhase(BlueGreenPhase.CREATED)).toBe(BlueGreenPhase.CREATED);
+  });
+});
 
 describe("blue/green dialect check", () => {
   beforeEach(() => {
