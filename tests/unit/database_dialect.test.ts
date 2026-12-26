@@ -32,6 +32,8 @@ import { RdsMultiAZClusterMySQLDatabaseDialect } from "../../mysql/lib/dialect/r
 import { RdsMultiAZClusterPgDatabaseDialect } from "../../pg/lib/dialect/rds_multi_az_pg_database_dialect";
 import { GlobalAuroraMySQLDatabaseDialect } from "../../mysql/lib/dialect/global_aurora_mysql_database_dialect";
 import { GlobalAuroraPgDatabaseDialect } from "../../pg/lib/dialect/global_aurora_pg_database_dialect";
+import { AuroraDbClusterGroupMySQLDatabaseDialect } from "../../mysql/lib/dialect/aurora_db_cluster_group_mysql_database_dialect";
+import { AuroraDbClusterGroupPgDatabaseDialect } from "../../pg/lib/dialect/aurora_db_cluster_group_pg_database_dialect";
 import { DatabaseDialectManager } from "../../common/lib/database_dialect/database_dialect_manager";
 import { NodePostgresDriverDialect } from "../../pg/lib/dialect/node_postgres_driver_dialect";
 import { mock } from "ts-mockito";
@@ -46,13 +48,16 @@ import { EventPublisher } from "../../common/lib/utils/events/event";
 const LOCALHOST = "localhost";
 const RDS_DATABASE = "database-1.xyz.us-east-2.rds.amazonaws.com";
 const RDS_AURORA_DATABASE = "database-2.cluster-xyz.us-east-2.rds.amazonaws.com";
+const CLUSTER_GROUP_WRITER = "group-1.rw-xyz.db-cluster-group.us-east-2.rds.amazonaws.com";
+const CLUSTER_GROUP_READER = "group-1.ro-xyz.db-cluster-group.us-east-2.rds.amazonaws.com";
 
 const mysqlDialects: Map<DatabaseDialectCodes, DatabaseDialect> = new Map([
   [DatabaseDialectCodes.MYSQL, new MySQLDatabaseDialect()],
   [DatabaseDialectCodes.RDS_MYSQL, new RdsMySQLDatabaseDialect()],
   [DatabaseDialectCodes.AURORA_MYSQL, new AuroraMySQLDatabaseDialect()],
   [DatabaseDialectCodes.RDS_MULTI_AZ_MYSQL, new RdsMultiAZClusterMySQLDatabaseDialect()],
-  [DatabaseDialectCodes.GLOBAL_AURORA_MYSQL, new GlobalAuroraMySQLDatabaseDialect()]
+  [DatabaseDialectCodes.GLOBAL_AURORA_MYSQL, new GlobalAuroraMySQLDatabaseDialect()],
+  [DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_MYSQL, new AuroraDbClusterGroupMySQLDatabaseDialect()]
 ]);
 
 const pgDialects: Map<DatabaseDialectCodes, DatabaseDialect> = new Map([
@@ -60,7 +65,8 @@ const pgDialects: Map<DatabaseDialectCodes, DatabaseDialect> = new Map([
   [DatabaseDialectCodes.RDS_PG, new RdsPgDatabaseDialect()],
   [DatabaseDialectCodes.AURORA_PG, new AuroraPgDatabaseDialect()],
   [DatabaseDialectCodes.RDS_MULTI_AZ_PG, new RdsMultiAZClusterPgDatabaseDialect()],
-  [DatabaseDialectCodes.GLOBAL_AURORA_PG, new GlobalAuroraPgDatabaseDialect()]
+  [DatabaseDialectCodes.GLOBAL_AURORA_PG, new GlobalAuroraPgDatabaseDialect()],
+  [DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_PG, new AuroraDbClusterGroupPgDatabaseDialect()]
 ]);
 
 const MYSQL_QUERY = "SHOW VARIABLES LIKE 'version_comment'";
@@ -186,7 +192,10 @@ const expectedDialectMapping: Map<DatabaseDialectCodes, DialectInputOutput> = ne
       inputs: TAZ_PG_QUERIES,
       output: tazPgResult
     }
-  ]
+  ],
+  // A routing endpoint is never probed, so these dialects have no check query of their own.
+  [DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_MYSQL, { dialects: mysqlDialects, inputs: [], output: undefined }],
+  [DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_PG, { dialects: pgDialects, inputs: [], output: undefined }]
 ]);
 
 const fullServicesContainer = new FullServicesContainerImpl(
@@ -222,9 +231,13 @@ describe("test database dialects", () => {
     [LOCALHOST, DatabaseDialectCodes.MYSQL, DatabaseType.MYSQL],
     [RDS_DATABASE, DatabaseDialectCodes.RDS_MYSQL, DatabaseType.MYSQL],
     [RDS_AURORA_DATABASE, DatabaseDialectCodes.AURORA_MYSQL, DatabaseType.MYSQL],
+    [CLUSTER_GROUP_WRITER, DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_MYSQL, DatabaseType.MYSQL],
+    [CLUSTER_GROUP_READER, DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_MYSQL, DatabaseType.MYSQL],
     [LOCALHOST, DatabaseDialectCodes.PG, DatabaseType.POSTGRES],
     [RDS_DATABASE, DatabaseDialectCodes.RDS_PG, DatabaseType.POSTGRES],
-    [RDS_AURORA_DATABASE, DatabaseDialectCodes.AURORA_PG, DatabaseType.POSTGRES]
+    [RDS_AURORA_DATABASE, DatabaseDialectCodes.AURORA_PG, DatabaseType.POSTGRES],
+    [CLUSTER_GROUP_WRITER, DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_PG, DatabaseType.POSTGRES],
+    [CLUSTER_GROUP_READER, DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_PG, DatabaseType.POSTGRES]
   ])("get initial dialect", async (host: string, expectedDialectCode: DatabaseDialectCodes, dbType: DatabaseType) => {
     const props = new Map();
     props.set(WrapperProperties.HOST.name, host);
@@ -295,5 +308,46 @@ describe("test database dialects", () => {
     fullServicesContainer.pluginService = pluginService;
     await pluginService.updateDialect(mockClientWrapper);
     expect(pluginService.getDialect()).toBe(expectedDialectClass);
+  });
+
+  // The routing layer forwards statements on a mapped database to a member cluster, so a probe would
+  // describe the member, not the router. The endpoint keeps its cluster group dialect and is not queried.
+  it.each([
+    [DatabaseType.MYSQL, CLUSTER_GROUP_WRITER, DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_MYSQL],
+    [DatabaseType.MYSQL, CLUSTER_GROUP_READER, DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_MYSQL],
+    [DatabaseType.POSTGRES, CLUSTER_GROUP_WRITER, DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_PG],
+    [DatabaseType.POSTGRES, CLUSTER_GROUP_READER, DatabaseDialectCodes.AURORA_DB_CLUSTER_GROUP_PG]
+  ])("cluster group dialect is not updated", async (databaseType: DatabaseType, host: string, expectedDialectCode: DatabaseDialectCodes) => {
+    const props = new Map();
+    props.set(WrapperProperties.HOST.name, host);
+    const dialects = databaseType === DatabaseType.MYSQL ? mysqlDialects : pgDialects;
+    const expectedDialectClass: DatabaseDialect | undefined = dialects.get(expectedDialectCode);
+    expect(expectedDialectClass).not.toBeUndefined();
+
+    DatabaseDialectManager.resetEndpointCache();
+
+    const queries: string[] = [];
+    const mockTargetClient = {
+      query(sql: string) {
+        queries.push(sql);
+        // Answer like an Aurora member cluster, which is what a probe through the router would see.
+        return Promise.resolve(pgAuroraResult);
+      }
+    };
+    const currentHostInfo = new HostInfoBuilder({
+      host: "foo",
+      port: 1234,
+      hostAvailabilityStrategy: new SimpleHostAvailabilityStrategy()
+    }).build();
+
+    const mockClientWrapper: ClientWrapper = new PgClientWrapper(mockTargetClient, currentHostInfo, new Map<string, any>());
+    const pluginService = new PluginServiceImpl(fullServicesContainer, mockClient, databaseType, dialects, props, mockDriverDialect);
+    fullServicesContainer.hostListProviderService = pluginService;
+    fullServicesContainer.pluginService = pluginService;
+    await pluginService.updateDialect(mockClientWrapper);
+
+    expect(pluginService.getDialect()).toBe(expectedDialectClass);
+    expect(pluginService.getDialect().getDialectUpdateCandidates()).toHaveLength(0);
+    expect(queries).toHaveLength(0);
   });
 });

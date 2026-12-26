@@ -120,6 +120,12 @@ export class InternalPooledConnectionProvider implements PooledConnectionProvide
       () => dialect.getAwsPoolClient(preparedConfig),
       InternalPooledConnectionProvider.poolExpirationCheckNanos
     );
+    // The password is not part of the pool key, so the pool outlives a password change, for example a new IAM token
+    // or a rotated secret. Apply the latest password, so that the new connections of the pool use it.
+    const password = WrapperProperties.PASSWORD.get(resultProps);
+    if (password !== undefined && password !== null) {
+      this.internalPool.setPassword(password);
+    }
 
     const poolClient = await this.getPoolConnection(connectionHostInfo, props);
     pluginService.attachErrorListener(poolClient);

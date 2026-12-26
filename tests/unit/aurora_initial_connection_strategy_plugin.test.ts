@@ -95,11 +95,29 @@ describe("Aurora initial connection strategy plugin", () => {
   });
 
   it("test writer - resolves to reader", async () => {
+    const fallbackClient = instance(mock(PgClientWrapper));
+    const connectFunc = jest.fn(() => Promise.resolve(fallbackClient));
     when(mockRdsUtils.identifyRdsType(anything())).thenReturn(RdsUrlType.RDS_WRITER_CLUSTER);
     when(mockPluginService.getAllHosts()).thenReturn([hostInfoBuilder.withRole(HostRole.WRITER).build()]);
     when(mockPluginService.connect(anything(), anything(), anything())).thenResolve(instance(readerClient));
 
-    expect(await plugin.connect(hostInfo, props, true, mockFunc)).toBe(undefined);
+    expect(await plugin.connect(hostInfo, props, true, connectFunc)).toBe(fallbackClient);
+  });
+
+  it("test reader - role never verified within the retry budget", async () => {
+    const fallbackClient = instance(mock(PgClientWrapper));
+    const connectFunc = jest.fn(() => Promise.resolve(fallbackClient));
+    const readerCandidate = hostInfoBuilder.withHost("reader-instance").withRole(HostRole.READER).build();
+    when(mockRdsUtils.identifyRdsType(anything())).thenReturn(RdsUrlType.RDS_READER_CLUSTER);
+    when(mockRdsUtils.isRdsClusterDns(anything())).thenReturn(false);
+    when(mockPluginService.getAllHosts()).thenReturn([readerCandidate]);
+    when(mockPluginService.getHosts()).thenReturn([readerCandidate]);
+    when(mockPluginService.acceptsStrategy(anything(), anything())).thenReturn(true);
+    when(mockPluginService.getHostInfoByStrategy(anything(), anything(), anything())).thenReturn(readerCandidate);
+    when(mockPluginService.connect(anything(), anything(), anything())).thenResolve(writerClient);
+    when(mockPluginService.getHostRole(writerClient)).thenResolve(HostRole.WRITER);
+
+    expect(await plugin.connect(hostInfo, props, true, connectFunc)).toBe(fallbackClient);
   });
 
   it("test writer - resolve to writer", async () => {

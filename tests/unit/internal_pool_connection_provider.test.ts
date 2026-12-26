@@ -17,7 +17,7 @@
 import { AwsClient } from "../../common/lib/aws_client";
 import { AwsPoolConfig, HostInfo, HostInfoBuilder, HostRole, InternalPooledConnectionProvider, InternalPoolMapping } from "../../common/lib";
 import { PluginServiceImpl } from "../../common/lib/plugin_service";
-import { anything, instance, mock, reset, spy, when } from "ts-mockito";
+import { anything, instance, mock, reset, spy, verify, when } from "ts-mockito";
 import { HostListProviderService } from "../../common/lib/host_list_provider_service";
 import { SimpleHostAvailabilityStrategy } from "../../common/lib/host_availability/simple_host_availability_strategy";
 import { HostListProvider } from "../../common/lib/host_list_provider/host_list_provider";
@@ -149,6 +149,37 @@ describe("internal pool connection provider test", () => {
     expectedHosts.add("instance1/");
     expect(providerSpy.getHostCount()).toBe(1);
     expect(providerSpy.getKeySet()).toEqual(expectedKeys);
+  });
+
+  it("applies the latest password to an existing pool", async () => {
+    const mockPluginServiceInstance = instance(mockPluginService);
+    const hostInfo = new HostInfoBuilder({ hostAvailabilityStrategy: new SimpleHostAvailabilityStrategy() }).withHost("instance1").build();
+    when(mockPluginService.getCurrentHostInfo()).thenReturn(hostInfo);
+    when(mockRdsUtils.isRdsDns(anything())).thenReturn(false);
+    when(mockRdsUtils.isGreenInstance(anything())).thenReturn(null);
+    when(mockRdsUtils.isRdsInstance("instance1")).thenReturn(true);
+    const config = {
+      maxConnection: 10,
+      idleTimeoutMillis: 60000
+    };
+    when(mockDriverDialect.preparePoolClientProperties(anything(), anything())).thenReturn(config);
+    const mockPool = mock(AwsMysqlInternalPoolClient);
+    when(mockDriverDialect.getAwsPoolClient(anything())).thenReturn(instance(mockPool));
+
+    const provider = spy(new InternalPooledConnectionProvider(new AwsPoolConfig(config)));
+    providerSpy = instance(provider);
+    when(await provider.getPoolConnection(anything(), anything())).thenReturn(mockPoolClientWrapper);
+
+    props.set(WrapperProperties.USER.name, "mySqlUser");
+    props.set(WrapperProperties.PASSWORD.name, "token1");
+    await providerSpy.connect(hostInfo, mockPluginServiceInstance, props);
+    props.set(WrapperProperties.PASSWORD.name, "token2");
+    await providerSpy.connect(hostInfo, mockPluginServiceInstance, props);
+
+    // One pool for the host and user, and the second connect gives it the new password.
+    expect(providerSpy.getKeySet().size).toBe(1);
+    verify(mockPool.setPassword("token1")).once();
+    verify(mockPool.setPassword("token2")).once();
   });
 
   it("test connect with custom mapping", async () => {

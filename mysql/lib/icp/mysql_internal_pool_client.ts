@@ -46,6 +46,11 @@ export class AwsMysqlInternalPoolClient implements AwsInternalPoolClient {
     client.destroy();
   }
 
+  setPassword(password: any): void {
+    // The mysql2 pool creates each new connection from this connection config.
+    this.targetPool.pool.config.connectionConfig.password = password;
+  }
+
   getIdleCount(): number {
     return this.targetPool.pool._freeConnections.length;
   }

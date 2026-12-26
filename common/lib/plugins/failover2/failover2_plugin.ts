@@ -39,13 +39,14 @@ import { HostAvailability } from "../../host_availability/host_availability";
 import { TelemetryTraceLevel } from "../../utils/telemetry/telemetry_trace_level";
 import { HostRole } from "../../host_role";
 import { ReaderFailoverResult } from "../failover/reader_failover_result";
-import { logTopology } from "../../utils/utils";
+import { logTopology, sleep } from "../../utils/utils";
 import { FullServicesContainer } from "../../utils/full_services_container";
 
 export class Failover2Plugin extends AbstractConnectionPlugin {
   private static readonly TELEMETRY_WRITER_FAILOVER = "failover to writer instance";
   private static readonly TELEMETRY_READER_FAILOVER = "failover to reader";
   private static readonly METHOD_END = "end";
+  private static readonly READER_FAILOVER_RETRY_INTERVAL_MS = 100;
   private static readonly SUBSCRIBED_METHODS: Set<string> = new Set(["initHostProvider", "connect", "query"]);
   private readonly _staleDnsHelper: StaleDnsHelper;
   protected readonly properties: Map<string, any>;
@@ -278,57 +279,120 @@ export class Failover2Plugin extends AbstractConnectionPlugin {
     }
   }
 
+  /**
+   * Removes a host from a candidate list, matching on `hostAndPort` rather than object identity.
+   *
+   * A host selector may hand back a host object that is equal to, but not the same object as, the one held in the
+   * list, so `indexOf` yields -1 and `splice(-1, 1)` would remove the last element: an untried candidate rather than
+   * the one that failed. The guarded index makes a host that is absent a no-op instead.
+   */
+  private removeHost(hosts: HostInfo[], host: HostInfo): void {
+    const index = hosts.findIndex((x) => x.hostAndPort === host.hostAndPort);
+    if (index !== -1) {
+      hosts.splice(index, 1);
+    }
+  }
+
+  /**
+   * Opens a connection to a reader, retrying in rounds until `failoverEndTimeMs`.
+   *
+   * The host list is read once per round rather than once per failover, because the roles in it may not be accurate
+   * until the new topology becomes available: a candidate that could not be used in one round may have been rebuilt,
+   * promoted or demoted by the next. The writer is latched on first discovery, since the host this failover started
+   * from is the one worth retrying once the readers are exhausted, and latching it keeps a writer that is demoted
+   * mid-failover from being mistaken for a fresh one.
+   *
+   * Each candidate is recorded and taken off the round's list before it is attempted, and a candidate named twice in
+   * one round ends that round. This guarantees the inner loop makes progress: a selector is free to ignore the list
+   * it is given and answer from its own cache, so without the record it could keep naming one host until the failover
+   * budget ran out, leaving the rest of the list untried. Recording the attempt rather than requiring the host to be
+   * on the list still gives such a selector its one attempt per round.
+   *
+   * Every candidate connection is held in a binding the `finally` can reach, and is cleared only when it is handed to
+   * the caller or closed. A connection opened here and then rejected by the role query has no other owner, so without
+   * that the socket and its server-side session leak until the server's idle timeout, once per attempt. For the same
+   * reason the role is recorded before the connection is closed, so that a failure to close still keeps what the
+   * attempt learned.
+   */
   private async getReaderFailoverConnection(failoverEndTimeMs: number): Promise<ReaderFailoverResult> {
-    // The roles in the host list may not be accurate, depending on whether the new topology has become available yet.
-    const hosts = this.pluginService.getHosts();
-    const readerCandidates = hosts.filter((x) => x.role === HostRole.READER);
-    const originalWriter: HostInfo = hosts.find((x) => x.role === HostRole.WRITER);
+    let originalWriter: HostInfo | undefined;
     let isOriginalWriterStillWriter: boolean = false;
+    let needDelay: boolean = false;
 
     while (Date.now() < failoverEndTimeMs) {
-      // Try all the original readers.
-      const remainingReaders = readerCandidates;
+      if (needDelay) {
+        // Every candidate failed in the previous round. Without a wait, a round whose attempts fail without any I/O
+        // keeps the event loop busy until the failover times out.
+        await sleep(Math.min(Failover2Plugin.READER_FAILOVER_RETRY_INTERVAL_MS, Math.max(failoverEndTimeMs - Date.now(), 0)));
+      }
+      needDelay = true;
+
+      // The roles in the host list may not be accurate, depending on whether the new topology has become available yet.
+      const hosts = this.pluginService.getHosts();
+      const readerCandidates = hosts.filter((x) => x.role === HostRole.READER);
+      if (!originalWriter) {
+        originalWriter = hosts.find((x) => x.role === HostRole.WRITER);
+        isOriginalWriterStillWriter = false;
+      }
+
+      // Try all the original readers. Copy the list, so that the readers that fail in this round are tried again in the next one.
+      const remainingReaders = [...readerCandidates];
+      const attempted = new Set<string>();
       while (remainingReaders.length > 0 && Date.now() < failoverEndTimeMs) {
-        let readerCandidate: HostInfo = null;
+        let readerCandidate: HostInfo | undefined;
         try {
           readerCandidate = this.pluginService.getHostInfoByStrategy(HostRole.READER, this.failoverReaderHostSelectorStrategy, remainingReaders);
         } catch (error) {
           logger.info(Messages.get("Failover2.errorSelectingReaderHost", error.message));
         }
 
-        if (readerCandidate === null) {
+        if (!readerCandidate) {
+          // No reader can be selected in this round, move on to the original writer.
           logger.info(Messages.get("Failover2.readerCandidateNull"));
+          break;
         } else {
+          if (attempted.has(readerCandidate.hostAndPort)) {
+            logger.info(Messages.get("Failover2.readerCandidateAlreadyTried", readerCandidate.hostAndPort));
+            break;
+          }
+          attempted.add(readerCandidate.hostAndPort);
+          this.removeHost(remainingReaders, readerCandidate);
+
+          let candidateClient: ClientWrapper | null = null;
           try {
-            const candidateClient: ClientWrapper = await this.createConnectionForHost(readerCandidate);
+            candidateClient = await this.createConnectionForHost(readerCandidate);
             const role: HostRole = await this.pluginService.getHostRole(candidateClient);
             if (role === HostRole.READER || this.failoverMode !== FailoverMode.STRICT_READER) {
               if (role !== readerCandidate.role) {
                 // Update readerCandidate to reflect correct role.
                 readerCandidate = this.pluginService.getHostInfoBuilder().copyFrom(readerCandidate).withRole(role).build();
               }
-              return new ReaderFailoverResult(candidateClient, readerCandidate, true);
+              const result = new ReaderFailoverResult(candidateClient, readerCandidate, true);
+              candidateClient = null;
+              return result;
             }
-
-            // Unable to fail over to readerCandidate, remove from remaining readers to try.
-            remainingReaders.splice(remainingReaders.indexOf(readerCandidate), 1);
-            await candidateClient.end();
 
             if (role === HostRole.WRITER) {
               // The readerCandidate is a writer, remove it from the list of reader candidates.
-              readerCandidates.splice(readerCandidates.indexOf(readerCandidate), 1);
+              this.removeHost(readerCandidates, readerCandidate);
             } else {
               logger.info(Messages.get("Failover2.strictReaderUnknownHostRole"));
             }
+
+            await candidateClient.end();
+            candidateClient = null;
           } catch {
-            // Unable to connect to readerCandidate, remove from remaining readers to try.
-            remainingReaders.splice(remainingReaders.indexOf(readerCandidate), 1);
+            // Unable to connect to readerCandidate.
+          } finally {
+            if (candidateClient) {
+              await this.pluginService.abortTargetClient(candidateClient);
+            }
           }
         }
       }
 
-      // Unable to connect to any of the original readers, try to connect to original writer.
-      if (originalWriter === null || Date.now() > failoverEndTimeMs) {
+      // No reader connection succeeded, try to connect to original writer.
+      if (!originalWriter || Date.now() > failoverEndTimeMs) {
         // No writer found in topology, or we have timed out.
         continue;
       }
@@ -339,15 +403,16 @@ export class Failover2Plugin extends AbstractConnectionPlugin {
       }
 
       // Try the original writer, which may have been demoted.
+      let candidateClient: ClientWrapper | null = null;
       try {
-        const candidateClient: ClientWrapper = await this.createConnectionForHost(originalWriter);
+        candidateClient = await this.createConnectionForHost(originalWriter);
         const role: HostRole = await this.pluginService.getHostRole(candidateClient);
         if (role === HostRole.READER || this.failoverMode != FailoverMode.STRICT_READER) {
           const updatedHostInfo: HostInfo = this.pluginService.getHostInfoBuilder().copyFrom(originalWriter).withRole(role).build();
-          return new ReaderFailoverResult(candidateClient, updatedHostInfo, true);
+          const result = new ReaderFailoverResult(candidateClient, updatedHostInfo, true);
+          candidateClient = null;
+          return result;
         }
-
-        await candidateClient.end();
 
         if (role === HostRole.WRITER) {
           // Verify that writer has not been demoted, will not try to connect again.
@@ -355,8 +420,15 @@ export class Failover2Plugin extends AbstractConnectionPlugin {
         } else {
           logger.info(Messages.get("Failover2.strictReaderUnknownHostRole"));
         }
+
+        await candidateClient.end();
+        candidateClient = null;
       } catch {
         logger.info(Messages.get("Failover.unableToConnectToReader"));
+      } finally {
+        if (candidateClient) {
+          await this.pluginService.abortTargetClient(candidateClient);
+        }
       }
     }
 
