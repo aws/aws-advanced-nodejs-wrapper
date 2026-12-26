@@ -102,6 +102,17 @@ describe("test_sliding_expiration_cache", () => {
     expect(nonExpiredItem.disposed).toEqual(false);
   });
 
+  it("disposes expired items when cleared before the next cleanup", () => {
+    const target = new SlidingExpirationCache<number, DisposableItem>(convertMsToNanos(60000), undefined, (item) => item.dispose());
+    const item = new DisposableItem(true);
+    target.put(1, item, BigInt(-1));
+
+    target.clear();
+
+    expect(item.disposed).toBe(true);
+    expect(target.size).toBe(0);
+  });
+
   it("test clear", async () => {
     const target = new SlidingExpirationCache(
       BigInt(50_000_000),
