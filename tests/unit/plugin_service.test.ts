@@ -108,4 +108,14 @@ describe("testCustomEndpoint", () => {
     expect(hosts.includes(host1)).toBeTruthy();
     expect(hosts.includes(host2)).toBeTruthy();
   });
+
+  it("leaves the transaction state to be updated after the statement has run", async () => {
+    pluginService.setInTransaction(true);
+
+    await pluginService.updateState("COMMIT");
+    expect(pluginService.isInTransaction()).toBe(true);
+
+    pluginService.updateInTransaction("COMMIT");
+    expect(pluginService.isInTransaction()).toBe(false);
+  });
 });

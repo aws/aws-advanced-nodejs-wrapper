@@ -45,6 +45,13 @@ import { FullServicesContainer } from "../../utils/full_services_container";
 import { StorageService } from "../../utils/storage/storage_service";
 
 export class BlueGreenStatusProvider {
+  /**
+   * Property that exempts a forceConnect call from routing. The status monitors set it on their own connections, because
+   * a monitor held by the switchover could not report that the switchover has ended. The monitoring prefix keeps the
+   * property from reaching the target driver.
+   */
+  static readonly SKIP_ROUTING_PROPERTY: string = `${WrapperProperties.BG_MONITORING_PROPERTY_PREFIX}skip_routing`;
+
   private static readonly DEFAULT_CONNECT_TIMEOUT_MS = 10_000; // 10 seconds
   private static readonly DEFAULT_QUERY_TIMEOUT_MS = 10_000; // 10 seconds
 
@@ -75,7 +82,6 @@ export class BlueGreenStatusProvider {
   // Status check interval time in millis for each BlueGreenIntervalRate.
   protected readonly statusCheckIntervalMap: Map<BlueGreenIntervalRate, bigint> = new Map();
   protected readonly switchoverTimeoutNanos: bigint;
-  protected readonly suspendNewBlueConnectionsWhenInProgress: boolean;
 
   protected readonly servicesContainer: FullServicesContainer;
   protected readonly storageService: StorageService;
@@ -97,7 +103,6 @@ export class BlueGreenStatusProvider {
     this.statusCheckIntervalMap.set(BlueGreenIntervalRate.HIGH, BigInt(WrapperProperties.BG_INTERVAL_HIGH_MS.get(properties)));
 
     this.switchoverTimeoutNanos = convertMsToNanos(WrapperProperties.BG_SWITCHOVER_TIMEOUT_MS.get(properties));
-    this.suspendNewBlueConnectionsWhenInProgress = WrapperProperties.BG_SUSPEND_NEW_BLUE_CONNECTIONS.get(properties);
 
     const dialect: DatabaseDialect = this.pluginService.getDialect();
     if (this.isBlueGreenDialect(dialect)) {
@@ -147,6 +152,8 @@ export class BlueGreenStatusProvider {
     if (!monitoringConnProperties.has(WrapperProperties.WRAPPER_QUERY_TIMEOUT.name)) {
       WrapperProperties.WRAPPER_QUERY_TIMEOUT.set(monitoringConnProperties, BlueGreenStatusProvider.DEFAULT_QUERY_TIMEOUT_MS);
     }
+
+    monitoringConnProperties.set(BlueGreenStatusProvider.SKIP_ROUTING_PROPERTY, true);
 
     return monitoringConnProperties;
   }
@@ -504,7 +511,7 @@ export class BlueGreenStatusProvider {
   }
 
   /**
-   * New connect requests to blue: suspend or route to corresponding IP address (depending on settings).
+   * New connect requests to blue: suspend
    * New connect requests to green: suspend
    * New connect requests with IP address: suspend
    * Existing connections: default behaviour; no action
@@ -519,15 +526,8 @@ export class BlueGreenStatusProvider {
       return this.getStatusOfCompleted();
     }
 
-    let connectRouting: ConnectRouting[];
-    if (this.suspendNewBlueConnectionsWhenInProgress) {
-      connectRouting = [];
-      connectRouting.push(new SuspendConnectRouting(null, BlueGreenRole.SOURCE, this.bgdId));
-    } else {
-      // If we're not suspending new connections then, at least, we need to use IP addresses.
-      connectRouting = this.addSubstituteBlueWithIpAddressConnectRouting();
-    }
-
+    const connectRouting: ConnectRouting[] = [];
+    connectRouting.push(new SuspendConnectRouting(null, BlueGreenRole.SOURCE, this.bgdId));
     connectRouting.push(new SuspendConnectRouting(null, BlueGreenRole.TARGET, this.bgdId));
 
     // All connect calls with IP address that belongs to blue or green host should be suspended.
@@ -537,18 +537,16 @@ export class BlueGreenStatusProvider {
       .forEach((ipAddress) => {
         let interimStatus: BlueGreenInterimStatus;
 
-        if (this.suspendNewBlueConnectionsWhenInProgress) {
-          // Try to confirm that the ipAddress belongs to one of the blue hosts
-          interimStatus = this.interimStatuses[BlueGreenRole.SOURCE.value];
-          if (interimStatus != null) {
-            const hasMatchingBlueIp = Array.from(interimStatus.startIpAddressesByHostMap.values()).some((x) => x && x === ipAddress);
+        // Try to confirm that the ipAddress belongs to one of the blue hosts
+        interimStatus = this.interimStatuses[BlueGreenRole.SOURCE.value];
+        if (interimStatus != null) {
+          const hasMatchingBlueIp = Array.from(interimStatus.startIpAddressesByHostMap.values()).some((x) => x && x === ipAddress);
 
-            if (hasMatchingBlueIp) {
-              connectRouting.push(new SuspendConnectRouting(ipAddress, null, this.bgdId));
-              connectRouting.push(new SuspendConnectRouting(this.getHostAndPort(ipAddress, interimStatus.port), null, this.bgdId));
+          if (hasMatchingBlueIp) {
+            connectRouting.push(new SuspendConnectRouting(ipAddress, null, this.bgdId));
+            connectRouting.push(new SuspendConnectRouting(this.getHostAndPort(ipAddress, interimStatus.port), null, this.bgdId));
 
-              return;
-            }
+            return;
           }
         }
 

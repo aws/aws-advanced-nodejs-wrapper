@@ -2809,10 +2809,11 @@ may use (for example, outside `gdbAccessibleRegions`), the check throws.
 ### 5.16 `bg`: Blue/Green Deployment support
 
 Monitors the status of an RDS Blue/Green Deployment. Before switchover it
-records the blue and green endpoints and their IP addresses. During
-switchover it suspends calls and new connections to blue hosts, connects
-new blue connections by IP address to avoid stale DNS, and rejects new
-connections to green hosts whose DNS names are still live after the
+records the blue and green endpoints and their IP addresses, and connects
+new blue connections by IP address to avoid stale DNS. During switchover
+it suspends calls and new connections to blue hosts, including the ones
+opened by failover. After it, the plugin routes them to green and rejects
+new connections to green hosts whose DNS names are still live after the
 switchover. It detects failed switchovers and rollbacks.
 
 - **Deployments:** Aurora MySQL and PostgreSQL clusters, RDS MySQL and
@@ -2847,7 +2848,7 @@ aren't supported by the current database dialect` at `warn` and starts
 | `bgIncreasedMs`               | `1000`   | Status check interval as a switchover approaches. The docs advise 500 to 2000.                                                                                                  |
 | `bgHighMs`                    | `100`    | Status check interval during switchover. The docs advise 50 to 500.                                                                                                             |
 | `bgSwitchoverTimeoutMs`       | `180000` | Maximum switchover duration. After it, the wrapper assumes the switchover finished and resumes normal operation.                                                                |
-| `bgSuspendNewBlueConnections` | `false`  | Also suspend new connections to blue hosts during switchover.                                                                                                                   |
+| `bgSuspendNewBlueConnections` | `false`  | Deprecated, no effect. New connections to blue hosts are always suspended during switchover.                                                                                    |
 
 Points to state:
 

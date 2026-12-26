@@ -24,6 +24,8 @@ export abstract class AbstractPgErrorHandler implements ErrorHandler {
   protected static readonly SYNTAX_ERROR_CODE = "42601";
   protected static readonly SYNTAX_ERROR_MESSAGE = "syntax error";
   protected static readonly READ_ONLY_CONNECTION_SQLSTATE = "25006";
+  /** Admin shutdown, crash shutdown and cannot connect now: the server has closed or refused the connection. */
+  protected static readonly SERVER_SHUTDOWN_SQLSTATES = ["57P01", "57P02", "57P03"];
   protected isNoOpListenerAttached = false;
   protected isTrackingListenerAttached = false;
 
@@ -57,6 +59,9 @@ export abstract class AbstractPgErrorHandler implements ErrorHandler {
   }
 
   isNetworkError(e: Error): boolean {
+    if (AbstractPgErrorHandler.SERVER_SHUTDOWN_SQLSTATES.includes(this.getSqlState(e))) {
+      return true;
+    }
     for (const networkError of this.getNetworkErrors()) {
       if (e.message.includes(networkError)) {
         return true;
@@ -74,9 +79,12 @@ export abstract class AbstractPgErrorHandler implements ErrorHandler {
   }
 
   isReadOnlyConnectionError(e: Error): boolean {
+    return this.getSqlState(e) === AbstractPgErrorHandler.READ_ONLY_CONNECTION_SQLSTATE;
+  }
+
+  private getSqlState(e: Error): string | undefined {
     // pg hands the driver error over as-is today; the `cause` lookup covers it being wrapped later.
-    const code = (e as { code?: string }).code ?? (e.cause as { code?: string })?.code;
-    return code === AbstractPgErrorHandler.READ_ONLY_CONNECTION_SQLSTATE;
+    return (e as { code?: string }).code ?? (e.cause as { code?: string })?.code;
   }
 
   hasLoginError(): boolean {

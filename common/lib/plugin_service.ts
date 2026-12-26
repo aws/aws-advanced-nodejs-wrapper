@@ -641,8 +641,6 @@ export class PluginServiceImpl implements PluginService, HostListProviderService
   }
 
   async updateState(sql: string) {
-    this.updateInTransaction(sql);
-
     const statements = SqlMethodUtils.parseMultiStatementQueries(sql);
     await this.updateReadOnly(statements);
     await this.updateAutoCommit(statements);
@@ -766,7 +764,7 @@ export class PluginServiceImpl implements PluginService, HostListProviderService
   getStatus<T>(clazz: any, key: string): T;
   getStatus<T>(clazz: any, clusterBound: boolean | string): T {
     if (typeof clusterBound === "string") {
-      const cacheItem = this.storageService.get(StatusCacheItem, this.getStatusCacheKey(clazz, clusterBound));
+      const cacheItem = this.storageService.get(StatusCacheItem, StatusCacheItem.getKey(clazz, clusterBound));
       return cacheItem ? <T>cacheItem.status : null;
     }
     let clusterId: string = null;
@@ -780,15 +778,11 @@ export class PluginServiceImpl implements PluginService, HostListProviderService
     return this.getStatus(clazz, clusterId);
   }
 
-  protected getStatusCacheKey<T>(clazz: T, key: string): string {
-    return `${!key ? "" : key.trim().toLowerCase()}::${clazz.toString()}`;
-  }
-
   setStatus<T>(clazz: any, status: T | null, clusterBound: boolean): void;
   setStatus<T>(clazz: any, status: T | null, key: string): void;
   setStatus<T>(clazz: any, status: T, clusterBound: boolean | string): void {
     if (typeof clusterBound === "string") {
-      const cacheKey: string = this.getStatusCacheKey(clazz, clusterBound);
+      const cacheKey: string = StatusCacheItem.getKey(clazz, clusterBound);
       if (!status) {
         this.storageService.remove(StatusCacheItem, cacheKey);
       } else {

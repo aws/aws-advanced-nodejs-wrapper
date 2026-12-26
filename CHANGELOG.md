@@ -13,6 +13,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### :bug: Fixed
 
 - The IAM Authentication, Federated Authentication and Okta Authentication plugins now redact the authentication token in their log messages, keeping only its first 10 and last 5 characters. The token is a presigned RDS URL that carries an access key id, a session token and a signature, so any log captured at debug level or finer previously contained a working database credential for the life of the token ([PR #734](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/734)).
+- The Blue/Green Deployment Plugin now holds `execute()`, prepared statements and the MySQL transaction methods during a switchover, as it already did for `query()`. Previously, these calls ran against the old blue writer and could fail with a read-only error.
+- `execute()` on a statement returned by the MySQL client's `prepare()` now runs through the plugins, so host monitoring and failover also cover prepared statements. A statement prepared before the client moved to another connection still belongs to the old connection and must be prepared again.
+- The `failover`, `failover2` and `gdbFailover` plugins now also fail over when the connection is lost during `execute()`, a prepared statement or a MySQL transaction method. Previously, these calls returned the driver's error, and failover started only on the next `query()`.
+- A connection lost during `COMMIT` now results in `TransactionResolutionUnknownError`, because the transaction may or may not have been committed. Previously, the failover plugins threw `FailoverSuccessError`, which tells the application to run the statement again.
+- The wrapper now treats the PostgreSQL shutdown errors `57P01`, `57P02` and `57P03` as network errors, so the failover plugins fail over on the call that receives one. Previously, that call returned the driver's error, and failover started only on the next call.
+- The Blue/Green Deployment Plugin now also routes the connections opened by the failover plugins and the topology monitor, so these connections wait during a switchover and go to the green cluster after it. Previously, they could reconnect to the old blue cluster.
+- The Blue/Green Deployment Plugin now applies a new switchover phase as soon as it reads it from the database. Previously, it waited for a topology refresh and DNS lookups first, so queries could reach the blue writer after it became read-only.
+- Topology refreshes requested by a connection, such as during failover, now return as soon as the new topology is available. Previously, they could return up to one second later.
+
+### :crab: Changed
+
+- The Blue/Green Deployment Plugin now holds all new connections to blue hosts while a switchover is in progress, for up to `bgConnectTimeoutMs`. `bgSuspendNewBlueConnections` is deprecated and has no effect.
 
 ## [3.1.0] - 2026-12-03
 

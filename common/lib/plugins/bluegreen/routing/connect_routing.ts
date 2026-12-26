@@ -29,7 +29,8 @@ export interface ConnectRouting {
     properties: Map<string, any>,
     isInitialConnection: boolean,
     connectFunc: () => Promise<ClientWrapper>,
-    pluginService: PluginService
+    pluginService: PluginService,
+    useForceConnect: boolean
   ): Promise<ClientWrapper>;
 
   toString(): string;

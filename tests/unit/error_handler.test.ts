@@ -15,6 +15,7 @@
 */
 
 import { MySQLErrorHandler } from "../../mysql/lib/mysql_error_handler";
+import { MultiAzPgErrorHandler } from "../../pg/lib/multi_az_pg_error_handler";
 import { PgErrorHandler } from "../../pg/lib/pg_error_handler";
 import { AwsWrapperError } from "../../common/lib/utils/errors";
 
@@ -71,5 +72,16 @@ describe("test read only connection error", () => {
     it("test read only sqlstate detected on a wrapped error", () => {
       expect(handler.isReadOnlyConnectionError(asAwsWrapperError(errorWith({ code: "25006" })))).toBe(true);
     });
+  });
+});
+
+describe.each([new PgErrorHandler(), new MultiAzPgErrorHandler()])("test pg network error", (handler) => {
+  it.each(["57P01", "57P02", "57P03"])("test server shutdown sqlstate %s detected", (code) => {
+    expect(handler.isNetworkError(errorWith({ code }))).toBe(true);
+    expect(handler.isNetworkError(asAwsWrapperError(errorWith({ code })))).toBe(true);
+  });
+
+  it("test canceled query not detected", () => {
+    expect(handler.isNetworkError(errorWith({ code: "57014" }))).toBe(false);
   });
 });

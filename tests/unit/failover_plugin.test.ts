@@ -359,10 +359,13 @@ describe("reader failover handler", () => {
     const mockPluginServiceInstance = instance(mockPluginService);
 
     initializePlugin(mockPluginServiceInstance);
+    const spyTarget = spy(mockClientWrapper);
+    when(spyTarget.rollback()).thenResolve();
     await plugin.invalidateCurrentClient();
-    verify(mockMySQLClient.rollback()).once();
+    verify(spyTarget.rollback()).once();
+    verify(mockMySQLClient.rollback()).never();
 
-    when(mockMySQLClient.rollback()).thenThrow(new AwsWrapperError());
+    when(spyTarget.rollback()).thenReject(new AwsWrapperError());
     await plugin.invalidateCurrentClient();
   });
 
@@ -462,6 +465,14 @@ describe("reader failover handler", () => {
     await expect(plugin.execute("query", () => Promise.reject(readOnlyError))).rejects.toBe(readOnlyError);
 
     verify(spyPlugin.pickNewConnection()).never();
+  });
+
+  it("subscribes to every call that can lose the connection", () => {
+    initializePlugin(instance(mockPluginService));
+
+    expect([...plugin.getSubscribedMethods()]).toEqual(
+      expect.arrayContaining(["query", "execute", "prepare", "beginTransaction", "commit", "rollback"])
+    );
   });
 
   it("test execute - network error triggers failover regardless of mode", async () => {

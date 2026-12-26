@@ -37,6 +37,7 @@ import { FailoverMode, failoverModeFromValue } from "./failover_mode";
 import { StaleDnsHelper } from "../stale_dns/stale_dns_helper";
 import { WrapperProperties } from "../../wrapper_property";
 import { RdsUrlType } from "../../utils/rds_url_type";
+import { ClientUtils } from "../../utils/client_utils";
 import { RdsUtils } from "../../utils/rds_utils";
 import { Messages } from "../../utils/messages";
 import { ClientWrapper } from "../../client_wrapper";
@@ -52,8 +53,7 @@ export class FailoverPlugin extends AbstractConnectionPlugin {
 
   private static readonly subscribedMethods: Set<string> = new Set([
     "initHostProvider",
-    "connect",
-    "query",
+    ...SubscribedMethodHelper.NETWORK_BOUND_METHODS,
     "notifyConnectionChanged",
     "notifyHostListChanged"
   ]);
@@ -426,7 +426,7 @@ export class FailoverPlugin extends AbstractConnectionPlugin {
     if (this.pluginService.isInTransaction()) {
       this._isInTransaction = this.pluginService.isInTransaction();
       try {
-        await client.rollback();
+        await ClientUtils.queryWithTimeout(client.targetClient.rollback(), this._properties);
       } catch (error) {
         // swallow this error
       }

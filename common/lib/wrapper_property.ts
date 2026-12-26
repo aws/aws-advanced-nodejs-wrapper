@@ -184,7 +184,7 @@ export interface AwsClientConfig {
   bgHighMs?: number;
   /** Blue/Green Deployment switchover timeout in milliseconds. */
   bgSwitchoverTimeoutMs?: number;
-  /** Enables Blue/Green Deployment switchover to suspend new blue connection requests while the switchover process is in progress. */
+  /** @deprecated Has no effect. New blue connection requests are always suspended while the switchover is in progress. */
   bgSuspendNewBlueConnections?: boolean;
   /** Secrets Manager credentials' expiration time in seconds. */
   secretExpirationSec?: number;
@@ -742,7 +742,7 @@ export class WrapperProperties {
 
   static readonly BG_SUSPEND_NEW_BLUE_CONNECTIONS = new WrapperProperty<boolean>(
     "bgSuspendNewBlueConnections",
-    "Enables Blue/Green Deployment switchover to suspend new blue connection requests while the switchover process is in progress.",
+    "Deprecated and has no effect. New blue connection requests are always suspended while the switchover is in progress.",
     false
   );
 

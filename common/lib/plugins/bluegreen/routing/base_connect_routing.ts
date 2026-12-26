@@ -33,6 +33,7 @@ export abstract class BaseConnectRouting extends BaseRouting implements ConnectR
     properties: Map<string, any>,
     isInitialConnection: boolean,
     connectFunc: () => Promise<ClientWrapper>,
-    pluginService: PluginService
+    pluginService: PluginService,
+    useForceConnect: boolean
   ): Promise<ClientWrapper>;
 }

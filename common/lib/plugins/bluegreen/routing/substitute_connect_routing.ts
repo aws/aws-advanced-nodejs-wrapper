@@ -56,10 +56,13 @@ export class SubstituteConnectRouting extends BaseConnectRouting {
     properties: Map<string, any>,
     isInitialConnection: boolean,
     connectFunc: () => Promise<ClientWrapper>,
-    pluginService: PluginService
+    pluginService: PluginService,
+    useForceConnect: boolean
   ): Promise<ClientWrapper> {
     if (!this.rdsUtils.isIP(this.substituteHost.host)) {
-      return pluginService.connect(this.substituteHost, properties, plugin);
+      return useForceConnect
+        ? pluginService.forceConnect(this.substituteHost, properties, plugin)
+        : pluginService.connect(this.substituteHost, properties, plugin);
     }
 
     if (!this.iamHosts || this.iamHosts.length === 0) {
@@ -81,7 +84,9 @@ export class SubstituteConnectRouting extends BaseConnectRouting {
       }
 
       try {
-        const conn: ClientWrapper = await pluginService.connect(reroutedHostInfo, reroutedProperties);
+        const conn: ClientWrapper = useForceConnect
+          ? await pluginService.forceConnect(reroutedHostInfo, reroutedProperties)
+          : await pluginService.connect(reroutedHostInfo, reroutedProperties);
         if (!this.iamSuccessfulConnectNotify) {
           try {
             this.iamSuccessfulConnectNotify.notify(iamHost.host);
