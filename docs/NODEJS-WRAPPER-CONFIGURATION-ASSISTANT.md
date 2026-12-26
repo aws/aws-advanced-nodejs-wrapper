@@ -3041,7 +3041,11 @@ application's connection, not to monitoring or topology connections.
 
 - **Use it when:** connections must be recycled after a fixed time, for
   example to pick up rotated credentials or to spread long-lived pooled
-  connections across instances.
+  connections across instances. It also fits an Aurora DB cluster group
+  routing endpoint, where the routing layer closes every connection 12
+  hours after it opened and a connection stays on the router it opened
+  on. AWS recommends retiring those connections well before the 12-hour
+  limit, for example every 30 minutes (§13.6).
 - **Actions:** `reconnect` (default) opens a replacement connection to the
   host and port the application supplied, not a host chosen later by
   failover or read/write splitting, and throws
@@ -3164,7 +3168,7 @@ Two TypeScript details matter:
 | `plugins`                    | `initialConnection,auroraConnectionTracker,failover2,efm2` | Comma-separated plugin codes (§4). The same default applies to both drivers. When set, the list replaces the default. `""` loads zero plugins, and the wrapper behaves like the plain driver. Spaces around commas are trimmed.                                                                                                                                |
 | `autoSortWrapperPluginOrder` | `true`                                                     | Sorts the listed plugins by their built-in weights (§4.3). Sorting is skipped when the list is exactly the default string, when only one plugin is listed, or when this is `false`.                                                                                                                                                                            |
 | `profileName`                | `null`                                                     | Name of a configuration profile or preset (§11). When set, the profile's plugin list replaces `plugins` completely. An unknown name throws `AwsWrapperError` in the constructor.                                                                                                                                                                               |
-| `dialect`                    | `null` (detected)                                          | Database dialect code as a string, for example `"aurora-pg"` (§8). Setting it skips detection and the refinement queries after connect. An unknown code throws `AwsWrapperError`.                                                                                                                                                                              |
+| `dialect`                    | `null` (detected)                                          | Database dialect code as a string, for example `"aurora-pg"` (§8). Setting it skips detection and the check queries after connect. An unknown code throws `AwsWrapperError`.                                                                                                                                                                                   |
 | `customDatabaseDialect`      | `null`                                                     | An object that implements the `DatabaseDialect` interface (§8.1). Wins over `dialect`. An object without `getDialectName` throws `AwsWrapperError`.                                                                                                                                                                                                            |
 | `connectionProvider`         | `null`                                                     | A `ConnectionProvider` object. Pass an `InternalPooledConnectionProvider` to turn on the internal pool (§14.3).                                                                                                                                                                                                                                                |
 | `clusterId`                  | `"1"`                                                      | Key for the topology cache and the topology monitor. The Blue/Green status monitors do not use it; they derive their own id from `bgdId`. Since 3.0.0 it is not derived from the host. Each cluster in one process needs its own value, and every connection to the same cluster needs the same value, whatever endpoint it uses. Any string works. See §3.14. |
@@ -3503,18 +3507,20 @@ features exist. Set `dialect` to the string code. The docs show
 the real class, `DatabaseDialectCodes`, is not exported from any entry
 point. Use the string.
 
-| Code                  | Database                                                   | Client           |
-| --------------------- | ---------------------------------------------------------- | ---------------- |
-| `aurora-pg`           | Aurora PostgreSQL. Also used for Aurora Limitless (§13.3). | `AwsPgClient`    |
-| `global-aurora-pg`    | Aurora Global Database, PostgreSQL                         | `AwsPgClient`    |
-| `rds-multi-az-pg`     | RDS for PostgreSQL Multi-AZ DB cluster                     | `AwsPgClient`    |
-| `rds-pg`              | RDS for PostgreSQL instance                                | `AwsPgClient`    |
-| `pg`                  | Any other PostgreSQL                                       | `AwsPgClient`    |
-| `aurora-mysql`        | Aurora MySQL                                               | `AwsMySQLClient` |
-| `global-aurora-mysql` | Aurora Global Database, MySQL                              | `AwsMySQLClient` |
-| `rds-multi-az-mysql`  | RDS for MySQL Multi-AZ DB cluster                          | `AwsMySQLClient` |
-| `rds-mysql`           | RDS for MySQL instance                                     | `AwsMySQLClient` |
-| `mysql`               | Any other MySQL                                            | `AwsMySQLClient` |
+| Code                            | Database                                                    | Client           |
+| ------------------------------- | ----------------------------------------------------------- | ---------------- |
+| `aurora-pg`                     | Aurora PostgreSQL. Also used for Aurora Limitless (§13.3).  | `AwsPgClient`    |
+| `global-aurora-pg`              | Aurora Global Database, PostgreSQL                          | `AwsPgClient`    |
+| `rds-multi-az-pg`               | RDS for PostgreSQL Multi-AZ DB cluster                      | `AwsPgClient`    |
+| `rds-pg`                        | RDS for PostgreSQL instance                                 | `AwsPgClient`    |
+| `aurora-db-cluster-group-pg`    | Aurora PostgreSQL DB cluster group routing endpoint (§13.6) | `AwsPgClient`    |
+| `pg`                            | Any other PostgreSQL                                        | `AwsPgClient`    |
+| `aurora-mysql`                  | Aurora MySQL                                                | `AwsMySQLClient` |
+| `global-aurora-mysql`           | Aurora Global Database, MySQL                               | `AwsMySQLClient` |
+| `rds-multi-az-mysql`            | RDS for MySQL Multi-AZ DB cluster                           | `AwsMySQLClient` |
+| `rds-mysql`                     | RDS for MySQL instance                                      | `AwsMySQLClient` |
+| `aurora-db-cluster-group-mysql` | Aurora MySQL DB cluster group routing endpoint (§13.6)      | `AwsMySQLClient` |
+| `mysql`                         | Any other MySQL                                             | `AwsMySQLClient` |
 
 The dialect page's table omits `global-aurora-pg` and
 `global-aurora-mysql`; the Global Database page uses them, and the source
@@ -3537,16 +3543,17 @@ are rare; check that the user truly needs one.
 Without `dialect` or `customDatabaseDialect`, the wrapper first picks a
 dialect from the shape of `host`:
 
-| Host                                                              | PostgreSQL         | MySQL                       |
-| ----------------------------------------------------------------- | ------------------ | --------------------------- |
-| Global writer endpoint (`.global-<XYZ>.global.rds.amazonaws.com`) | `global-aurora-pg` | `global-aurora-mysql`       |
-| Limitless shard group endpoint (`.shardgrp-`)                     | `aurora-pg`        | treated as another RDS host |
-| Cluster writer or reader endpoint (`.cluster-`, `.cluster-ro-`)   | `aurora-pg`        | `aurora-mysql`              |
-| Any other RDS host (instance, custom endpoint, proxy)             | `rds-pg`           | `rds-mysql`                 |
-| IP address, custom domain, `localhost`                            | `pg`               | `mysql`                     |
+| Host                                                                          | PostgreSQL                   | MySQL                           |
+| ----------------------------------------------------------------------------- | ---------------------------- | ------------------------------- |
+| Global writer endpoint (`.global-<XYZ>.global.rds.amazonaws.com`)             | `global-aurora-pg`           | `global-aurora-mysql`           |
+| Limitless shard group endpoint (`.shardgrp-`)                                 | `aurora-pg`                  | treated as another RDS host     |
+| Cluster writer or reader endpoint (`.cluster-`, `.cluster-ro-`)               | `aurora-pg`                  | `aurora-mysql`                  |
+| DB cluster group routing endpoint (`.rw-`, `.ro-` under `.db-cluster-group.`) | `aurora-db-cluster-group-pg` | `aurora-db-cluster-group-mysql` |
+| Any other RDS host (instance, custom endpoint, proxy, data group)             | `rds-pg`                     | `rds-mysql`                     |
+| IP address, custom domain, `localhost`                                        | `pg`                         | `mysql`                         |
 
-After the first connection, the wrapper refines that guess by running
-check queries against the candidates of the chosen dialect:
+After the first connection, the wrapper runs check queries for the
+candidates of the chosen dialect and switches to the first match, if any:
 
 | Starting dialect            | Candidates checked, in order         |
 | --------------------------- | ------------------------------------ |
@@ -3556,15 +3563,19 @@ check queries against the candidates of the chosen dialect:
 | `aurora-pg`, `aurora-mysql` | Global Database, Multi-AZ DB cluster |
 
 The result is cached per host for a long time; the source comment says 24
-hours. A global writer endpoint, and for PostgreSQL a Limitless shard
-group endpoint, are not refined.
+hours. A global writer endpoint, a DB cluster group routing endpoint, and
+for PostgreSQL a Limitless shard group endpoint, keep their first dialect
+and run no check queries. For the DB cluster group routing endpoint, this
+is because the routing layer forwards each statement to a member cluster,
+so a check query would describe that member rather than the router
+(§13.6).
 
 So detection usually reaches the right dialect, but it runs extra queries
 on the first connection, and a check query that fails (for example
 because the user cannot read the topology table) leaves a less capable
 dialect in place. Setting `dialect` removes both concerns, and the
 Global Database page asks for it. Recommend setting it whenever the
-database type is known. A user-set `dialect` is never refined.
+database type is known. A user-set `dialect` is never changed.
 
 ### 8.3 Driver dialects
 
@@ -3755,6 +3766,9 @@ Notes:
   Compatibility" column (for example `iam` as Aurora only and
   `secretsManager` as any database). The dedicated matrix is more
   detailed; use it.
+- **Aurora data groups and DB cluster groups.** The matrix does not cover
+  them, and they take no topology-based plugin at all. §13.6 lists what
+  works.
 
 ### 10.4 Endpoint type compatibility
 
@@ -3798,6 +3812,13 @@ From the endpoint matrix in the docs. "Special configuration" means
   the global writer endpoint, Multi-AZ DB cluster endpoints, a shard group
   or a custom domain.
 - **`connectTime`**: every endpoint type.
+
+An Aurora data group endpoint and an Aurora DB cluster group routing
+endpoint take none of the topology-based plugins above. At a data group
+endpoint `iam`, `secretsManager`, `federatedAuth` and `okta` work. At a
+DB cluster group routing endpoint only `secretsManager` does, because IAM
+database authentication is not available there yet. `connectTime`,
+`executeTime`, `dev` and `connectionLifetime` work at both (§13.6).
 
 ### 10.5 Pairings to recommend
 
@@ -3979,19 +4000,21 @@ connects to.
 
 ### 12.2 Aurora and RDS endpoint patterns
 
-| Endpoint type                  | Pattern                                                           | How the wrapper treats it                                                                                 |
-| ------------------------------ | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Aurora Global Database writer  | `<global-db-name>.global-<XYZ>.global.rds.amazonaws.com`          | Global dialect directly. The name does not contain a region, so `gdbFailover` needs `failoverHomeRegion`. |
-| Aurora cluster writer          | `<cluster-name>.cluster-<XYZ>.<region>.rds.amazonaws.com`         | Aurora dialect, then refined. Failover mode `strict-writer`.                                              |
-| Aurora cluster reader          | `<cluster-name>.cluster-ro-<XYZ>.<region>.rds.amazonaws.com`      | Aurora dialect, then refined. Failover mode `reader-or-writer`.                                           |
-| Aurora custom endpoint         | `<endpoint-name>.cluster-custom-<XYZ>.<region>.rds.amazonaws.com` | RDS dialect, then refined. Cannot be used as `clusterInstanceHostPattern`.                                |
-| Aurora or RDS instance         | `<instance-name>.<XYZ>.<region>.rds.amazonaws.com`                | RDS dialect, then refined. The only endpoint type that a user-supplied internal pool pools (§14.3).       |
-| RDS Multi-AZ DB cluster writer | `<cluster-name>.cluster-<XYZ>.<region>.rds.amazonaws.com`         | Same shape as Aurora. Starts as Aurora and is refined to the Multi-AZ dialect.                            |
-| RDS Multi-AZ DB cluster reader | `<cluster-name>.cluster-ro-<XYZ>.<region>.rds.amazonaws.com`      | Same shape as Aurora.                                                                                     |
-| RDS Proxy                      | `<proxy-name>.proxy-<XYZ>.<region>.rds.amazonaws.com`             | Cannot be used as `clusterInstanceHostPattern`.                                                           |
-| RDS Proxy custom endpoint      | `<endpoint-name>.endpoint.proxy-<XYZ>.<region>.rds.amazonaws.com` | Same as RDS Proxy.                                                                                        |
-| Aurora Limitless shard group   | `<shard-group-name>.shardgrp-<XYZ>.<region>.rds.amazonaws.com`    | `aurora-pg` directly for PostgreSQL.                                                                      |
-| IP address or custom domain    | IPv4, IPv6, or any other name                                     | `pg` or `mysql` first, then refined. Needs `clusterInstanceHostPattern` (§12.5).                          |
+| Endpoint type                   | Pattern                                                                                                               | How the wrapper treats it                                                                                             |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Aurora Global Database writer   | `<global-db-name>.global-<XYZ>.global.rds.amazonaws.com`                                                              | Global dialect directly. The name does not contain a region, so `gdbFailover` needs `failoverHomeRegion`.             |
+| Aurora cluster writer           | `<cluster-name>.cluster-<XYZ>.<region>.rds.amazonaws.com`                                                             | Aurora dialect, then checked after connecting. Failover mode `strict-writer`.                                         |
+| Aurora cluster reader           | `<cluster-name>.cluster-ro-<XYZ>.<region>.rds.amazonaws.com`                                                          | Aurora dialect, then checked after connecting. Failover mode `reader-or-writer`.                                      |
+| Aurora custom endpoint          | `<endpoint-name>.cluster-custom-<XYZ>.<region>.rds.amazonaws.com`                                                     | RDS dialect, then checked after connecting. Cannot be used as `clusterInstanceHostPattern`.                           |
+| Aurora or RDS instance          | `<instance-name>.<XYZ>.<region>.rds.amazonaws.com`                                                                    | RDS dialect, then checked after connecting. The only endpoint type that a user-supplied internal pool pools (§14.3).  |
+| RDS Multi-AZ DB cluster writer  | `<cluster-name>.cluster-<XYZ>.<region>.rds.amazonaws.com`                                                             | Same shape as Aurora. Starts as Aurora, then switches to the Multi-AZ dialect after connecting.                       |
+| RDS Multi-AZ DB cluster reader  | `<cluster-name>.cluster-ro-<XYZ>.<region>.rds.amazonaws.com`                                                          | Same shape as Aurora.                                                                                                 |
+| RDS Proxy                       | `<proxy-name>.proxy-<XYZ>.<region>.rds.amazonaws.com`                                                                 | Cannot be used as `clusterInstanceHostPattern`.                                                                       |
+| RDS Proxy custom endpoint       | `<endpoint-name>.endpoint.proxy-<XYZ>.<region>.rds.amazonaws.com`                                                     | Same as RDS Proxy.                                                                                                    |
+| Aurora Limitless shard group    | `<shard-group-name>.shardgrp-<XYZ>.<region>.rds.amazonaws.com`                                                        | `aurora-pg` directly for PostgreSQL.                                                                                  |
+| Aurora DB cluster group routing | `<cluster-group-name>.rw-<XYZ>.db-cluster-group.<region>.rds.amazonaws.com`, `.ro-` for the reader form               | `aurora-db-cluster-group-pg` or `aurora-db-cluster-group-mysql` directly, with no check queries (§13.6).              |
+| Aurora data group               | `<data-group-endpoint-name>.<XYZ>.data-group.<region>.rds.amazonaws.com`, `.ro-<XYZ>.data-group.` for the reader form | RDS dialect, then checked after connecting, like an instance endpoint. The region is read from the host name (§13.6). |
+| IP address or custom domain     | IPv4, IPv6, or any other name                                                                                         | `pg` or `mysql` first, then checked after connecting. Needs `clusterInstanceHostPattern` (§12.5).                     |
 
 The source also recognizes the China region forms
 (`.rds.<region>.amazonaws.com.cn` and `.<region>.rds.amazonaws.com.cn`),
@@ -4096,7 +4119,7 @@ What a Global Database configuration needs (§3.11, §3.12):
 - **Host.** The global writer endpoint for writer connections, the
   regional cluster reader endpoint for reader connections.
 - **`dialect`**: `global-aurora-pg` or `global-aurora-mysql`. Detection
-  reaches it from the global writer endpoint, and refines a regional
+  reaches it from the global writer endpoint, and switches a regional
   Aurora endpoint to it after connecting, but the Global Database page
   sets it explicitly.
 - **`globalClusterInstanceHostPatterns`**: one pattern for every region
@@ -4204,7 +4227,7 @@ const client = new AwsPgClient({
 The setup is the same as for Aurora, with the Multi-AZ DB cluster writer
 endpoint as the host. The dialect codes are `rds-multi-az-pg` and
 `rds-multi-az-mysql`; detection starts with the Aurora dialect for this
-endpoint shape and refines it after connecting. The docs say the wrapper
+endpoint shape and switches after connecting. The docs say the wrapper
 can switch a connection to the new writer in about one second during
 minor version upgrades and OS maintenance, when the replicas are not lagging.
 §3.13 has the recipe.
@@ -4272,6 +4295,69 @@ const client = new AwsPgClient({
   wrapperQueryTimeout: 30000
 });
 ```
+
+### 13.6 Aurora DB cluster groups and Aurora data groups (preview)
+
+Neither endpoint leads to a fixed set of database instances. A DB cluster
+group routing endpoint leads to an AWS-managed routing layer that sends
+each statement to the member cluster holding the data. A data group
+endpoint follows its data group when the data group moves to another DB
+cluster. §12.2 has both host name forms.
+
+- **No topology plugins.** Leave out `failover`, `failover2`,
+  `gdbFailover`, `efm`, `efm2`, `readWriteSplitting`,
+  `gdbReadWriteSplitting`, `fastestResponseStrategy`,
+  `auroraConnectionTracker`, `customEndpoint`, `staleDns`,
+  `initialConnection`, `bg` and `limitless`. The default plugin list is
+  topology-based, so set `plugins` explicitly.
+- **DB cluster group routing endpoint dialect.** Resolved from the host
+  name to `aurora-db-cluster-group-pg` or
+  `aurora-db-cluster-group-mysql`, with no check queries after connecting
+  (§8.2).
+- **DB cluster group routing endpoint authentication.** IAM database
+  authentication is not available there yet, so `iam`, `federatedAuth`
+  and `okta` cannot sign in. Router users sign in with a password, so use
+  a static password or `secretsManager`. This limit does not apply to
+  data group endpoints.
+- **DB cluster group routing endpoint connection age.** The routing layer
+  closes every connection 12 hours after it opens, and a connection stays
+  on the router it opened on. AWS recommends retiring connections well
+  before the 12-hour limit, for example after 30 minutes. Use the pool's
+  maximum lifetime, or `connectionLifetime` (§5.22) when connections are held outside a pool
+  or the pool has no maximum lifetime setting.
+- **Data group endpoint dialect.** The first guess is `rds-pg` or
+  `rds-mysql`, and check queries after connecting then find the exact
+  dialect, as for an instance endpoint, because the endpoint reaches a
+  real DB cluster.
+- **Data group endpoint authentication.** `iam`, `federatedAuth`, `okta`
+  and `secretsManager` all work. The wrapper parses the AWS region from
+  the host name, so `iam`, `federatedAuth` and `okta` need no
+  `iamRegion`.
+- **Data group moves** end every open session in the data group's
+  databases. Reconnect through the data group endpoint.
+- **Failover or read splitting inside one member cluster:** connect to
+  that member cluster's own endpoints instead.
+
+```ts
+import { AwsPgClient } from "aws-advanced-nodejs-wrapper/pg";
+
+// Aurora PostgreSQL DB cluster group routing endpoint: no topology plugins,
+// password or Secrets Manager credentials, connections retired every 30 minutes.
+const client = new AwsPgClient({
+  host: "<cluster-group-name>.rw-<XYZ>.db-cluster-group.us-east-2.rds.amazonaws.com",
+  port: 5432,
+  database: "<db>",
+  user: "<user>",
+  password: "<password>",
+  plugins: "connectionLifetime",
+  connectionLifetimeMs: 1800000,
+  wrapperConnectTimeout: 10000,
+  wrapperQueryTimeout: 30000
+});
+```
+
+Per-endpoint detail is in
+[Database URL types compatibility](./using-the-nodejs-wrapper/compatibility/CompatibilityEndpoints.md).
 
 ---
 
@@ -5305,6 +5391,10 @@ Rules:
   they do.
 - With an IP address or a custom domain, set `iamHost` to the RDS
   endpoint the token is for.
+- At an Aurora DB cluster group routing endpoint, only `secretsManager`
+  or a static password works, because IAM database authentication is not
+  available there yet. At an Aurora data group endpoint all four work,
+  and `iamRegion` is not needed (§13.6).
 
 ### 17.5 Choosing the reader host selection strategy
 

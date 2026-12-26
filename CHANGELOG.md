@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### :magic_wand: Added
+
+- Dialects for the routing endpoints of an [Aurora DB cluster group](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/databaseclustergroups.html) (preview), `aurora-db-cluster-group-pg` and `aurora-db-cluster-group-mysql`. The wrapper selects one of them from the endpoint host name and does not probe the server, so the routing endpoint no longer resolves to an Aurora dialect that describes whichever member cluster answered. Aurora data group and DB cluster group endpoints are now documented in [Database URL types compatibility](https://github.com/aws/aws-advanced-nodejs-wrapper/blob/main/docs/using-the-nodejs-wrapper/compatibility/CompatibilityEndpoints.md), including which plugins work at them ([PR #735](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/735)).
+
 ### :bug: Fixed
 
 - The IAM Authentication, Federated Authentication and Okta Authentication plugins now redact the authentication token in their log messages, keeping only its first 10 and last 5 characters. The token is a presigned RDS URL that carries an access key id, a session token and a signature, so any log captured at debug level or finer previously contained a working database credential for the life of the token ([PR #734](https://github.com/aws/aws-advanced-nodejs-wrapper/pull/734)).
