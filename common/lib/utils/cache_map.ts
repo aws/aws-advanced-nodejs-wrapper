@@ -58,17 +58,17 @@ export class CacheMap<K, V> {
 
   get(key: K): V | null;
   get(key: K, defaultItemValue: V, itemExpirationNano: number): V | null;
-  get(key: K, defaultItemValue?: any, itemExpirationNano?: any): V | null {
+  get(key: K, defaultItemValue?: V, itemExpirationNano?: number): V | null {
     const cacheItem: CacheItem<V> | undefined = this.cache.get(key);
     if (cacheItem && !cacheItem.isExpired()) {
       return cacheItem.get();
     }
 
-    if (!defaultItemValue || !itemExpirationNano) {
+    if (defaultItemValue === undefined || itemExpirationNano === undefined) {
       return null;
     }
 
-    this.cache.set(key, new CacheItem(defaultItemValue, process.hrtime.bigint() + itemExpirationNano));
+    this.cache.set(key, new CacheItem(defaultItemValue, process.hrtime.bigint() + BigInt(itemExpirationNano)));
     return defaultItemValue;
   }
 
